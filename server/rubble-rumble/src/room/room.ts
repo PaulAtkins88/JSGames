@@ -8,13 +8,7 @@ import {
 } from '../../../../rubble-rumble/src/protocol/messages';
 import type { Board } from '../../../../rubble-rumble/src/rules/cells';
 import type { Placement } from '../../../../rubble-rumble/src/rules/placement';
-import {
-  isInRound,
-  lockInRound as lockInActiveRound,
-  removeFromRound,
-  startRound as newRound,
-  type Round,
-} from './round';
+import { isInRound, lockForSeat, removeFromRound, newRound, type Round } from './round';
 
 /** A player in the room. `inRound` is not stored: it is derived from `Room.round`. */
 export interface RoomPlayer {
@@ -114,11 +108,17 @@ function settleRound(room: Room): { readonly room: Room; readonly roundEnd: Roun
   return { room: { ...room, players, round: null }, roundEnd: { winner } };
 }
 
-/** Marks a player ready or not, in any phase. */
-export const setReady = (room: Room, seat: Seat, ready: boolean): Room => ({
-  ...room,
-  players: room.players.map((player) => (player.seat === seat ? { ...player, ready } : player)),
-});
+/** Marks a player ready or not, in any phase. The same room comes back when nothing changes. */
+export function setReady(room: Room, seat: Seat, ready: boolean): Room {
+  const current = room.players.find((player) => player.seat === seat);
+  if (current === undefined || current.ready === ready) {
+    return room;
+  }
+  return {
+    ...room,
+    players: room.players.map((player) => (player.seat === seat ? { ...player, ready } : player)),
+  };
+}
 
 /**
  * The host starts a round from the lobby once there are 2 players and every one of them is ready.
@@ -151,7 +151,7 @@ export function lockInRound(room: Room, seat: Seat, placement: Placement): LockO
   if (room.round === null) {
     return { type: 'ignored' };
   }
-  const outcome = lockInActiveRound(room.round, seat, placement);
+  const outcome = lockForSeat(room.round, seat, placement);
   switch (outcome.type) {
     case 'notInRound':
       return { type: 'ignored' };
@@ -175,9 +175,12 @@ export function lockInRound(room: Room, seat: Seat, placement: Placement): LockO
 /**
  * Frees a seat, which also takes it out of the round (leaving counts as being knocked out). When the
  * host leaves, the next taken seat after theirs becomes host, wrapping round to the lowest. The last
- * player out empties the room. Leaving a free seat changes nothing.
+ * player out empties the room. Leaving a free seat returns the same room.
  */
 export function leaveRoom(room: Room, seat: Seat): LeaveOutcome {
+  if (!isTaken(room, seat)) {
+    return { type: 'left', room, roundEnd: null };
+  }
   const players = room.players.filter((player) => player.seat !== seat);
   const first = players[0];
   if (first === undefined) {

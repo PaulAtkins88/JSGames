@@ -126,7 +126,7 @@ describe('gravity and locking', () => {
     while (current.state.kind === 'falling') {
       current = gravityStep(current);
     }
-    expect(current.state).toEqual({ kind: 'locked', piece: landed });
+    expect(current.state).toEqual({ kind: 'locked', piece: landed, linesBefore: 0 });
     expect(current.pieceIndex).toBe(0);
     expect(gravityStep(current)).toBe(current);
   });
@@ -152,7 +152,7 @@ describe('hard drop and ghost', () => {
       throw new Error('expected a ghost');
     }
     const locked = applyAction(round, 'hardDrop');
-    expect(locked.state).toEqual({ kind: 'locked', piece: ghost });
+    expect(locked.state).toEqual({ kind: 'locked', piece: ghost, linesBefore: 0 });
     expectLockedAt(locked.board, ghost);
     const next = spawnNext(locked);
     expect(next.pieceIndex).toBe(1);
@@ -226,6 +226,19 @@ describe('resync', () => {
     expect(synced.pieceIndex).toBe(5);
     expect(synced.state).toEqual({ kind: 'falling', piece: spawnPiece(board, pieceAt(SEED, 5)) });
     expect(synced.seed).toBe(SEED);
+  });
+
+  it('takes back the line clears of a refused lock', () => {
+    const bottom = BOARD_HEIGHT - 1;
+    const full = withBoard(startRound(seedStartingWith('O')), boardWith([bottom, bottom - 1], [4, 5]));
+    const locked = applyAction({ ...full, linesCleared: 3 }, 'hardDrop');
+    expect(locked.linesCleared).toBe(5);
+    expect(resync(locked, boardWith([bottom]), 0).linesCleared).toBe(3);
+  });
+
+  it('keeps the line count when no lock is waiting', () => {
+    const round = { ...startRound(SEED), linesCleared: 4 };
+    expect(resync(round, boardWith([]), 0).linesCleared).toBe(4);
   });
 
   it('knocks the player out when that piece cannot spawn', () => {

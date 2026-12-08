@@ -1,7 +1,7 @@
-import { pieceAt } from '../../../../rubble-rumble/src/rules/bag';
-import type { Board } from '../../../../rubble-rumble/src/rules/cells';
-import { landingPiece, spawnPiece } from '../../../../src/shared/blocks/piece';
-import type { Rotation } from '../../../../src/shared/blocks/tetrominoes';
+import { pieceAt } from '../../../rubble-rumble/src/rules/bag';
+import type { Board } from '../../../rubble-rumble/src/rules/cells';
+import { landingPiece, spawnPiece } from '../../../src/shared/blocks/piece';
+import type { Rotation } from '../../../src/shared/blocks/tetrominoes';
 
 /** A placement as a client sends it, with the rotation already known to be a real one. */
 export interface SpawnDrop {

@@ -82,6 +82,47 @@ const changed = (socket: SocketState, room: Room, broadcasts: readonly Broadcast
   close: false,
 });
 
+/** What one `lock` message from a seated socket does. */
+function lockOutcome(
+  room: Room,
+  socket: SocketState,
+  seat: Seat,
+  message: Extract<ClientMessage, { type: 'lock' }>,
+): ConnectionOutcome {
+  const locked = lockInRound(room, seat, message);
+  switch (locked.type) {
+    case 'ignored':
+      return changed(socket, room, []);
+    case 'rejected':
+      return {
+        ...changed(socket, room, []),
+        replies: [
+          {
+            type: 'lockRejected',
+            pieceIndex: locked.pieceIndex,
+            reason: locked.reason,
+            board: encodeBoard(locked.board),
+          },
+        ],
+      };
+    case 'accepted': {
+      const boardChanged: Broadcast = {
+        message: { type: 'boardChanged', seat, board: encodeBoard(locked.board) },
+        except: seat,
+      };
+      return {
+        ...changed(socket, locked.room, [
+          boardChanged,
+          ...(locked.knockedOut ? afterChange(locked.room, locked.roundEnd) : []),
+        ]),
+        replies: [
+          { type: 'lockAccepted', pieceIndex: locked.pieceIndex, linesCleared: locked.linesCleared, effects: [] },
+        ],
+      };
+    }
+  }
+}
+
 /** What a message from a socket that holds a seat does. */
 function handleSeated(
   room: Room,
@@ -93,7 +134,7 @@ function handleSeated(
   switch (message.type) {
     case 'setReady': {
       const next = setReady(room, seat, message.ready);
-      return changed(socket, next, [toAll(roomStateMessage(next))]);
+      return changed(socket, next, next === room ? [] : [toAll(roomStateMessage(next))]);
     }
     case 'startRound': {
       const seed = drawSeed();
@@ -106,43 +147,8 @@ function handleSeated(
         toAll(roomStateMessage(started.room)),
       ]);
     }
-    case 'lock': {
-      const locked = lockInRound(room, seat, message);
-      switch (locked.type) {
-        case 'ignored':
-          return { room, socket, replies: [], broadcasts: [], close: false };
-        case 'rejected':
-          return {
-            room,
-            socket,
-            replies: [
-              {
-                type: 'lockRejected',
-                pieceIndex: locked.pieceIndex,
-                reason: locked.reason,
-                board: encodeBoard(locked.board),
-              },
-            ],
-            broadcasts: [],
-            close: false,
-          };
-        case 'accepted': {
-          const boardChanged: Broadcast = {
-            message: { type: 'boardChanged', seat, board: encodeBoard(locked.board) },
-            except: seat,
-          };
-          return {
-            room: locked.room,
-            socket,
-            replies: [
-              { type: 'lockAccepted', pieceIndex: locked.pieceIndex, linesCleared: locked.linesCleared, effects: [] },
-            ],
-            broadcasts: [boardChanged, ...(locked.knockedOut ? afterChange(locked.room, locked.roundEnd) : [])],
-            close: false,
-          };
-        }
-      }
-    }
+    case 'lock':
+      return lockOutcome(room, socket, seat, message);
     case 'createRoom':
     case 'joinRoom':
       return refuse(room, socket, 'invalidMessage');
@@ -190,7 +196,8 @@ export function handleDisconnect(room: Room | null, socket: SocketState): RoomCh
     return { room, broadcasts: [] };
   }
   const left = leaveRoom(room, socket.seat);
-  return left.type === 'emptied'
-    ? { room: null, broadcasts: [] }
-    : { room: left.room, broadcasts: afterChange(left.room, left.roundEnd) };
+  if (left.type === 'emptied') {
+    return { room: null, broadcasts: [] };
+  }
+  return { room: left.room, broadcasts: left.room === room ? [] : afterChange(left.room, left.roundEnd) };
 }

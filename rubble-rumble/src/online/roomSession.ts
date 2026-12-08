@@ -1,6 +1,5 @@
-import type { ClientMessage, Seat, ServerMessage } from '../protocol/messages';
+import { isClosingError, type ClientMessage, type Seat, type ServerMessage } from '../protocol/messages';
 import { openRoom, type RoomClient } from '../lobby/roomClient';
-import { isClosingError } from './onlinePlay';
 
 export type RoomState = Extract<ServerMessage, { type: 'roomState' }>;
 

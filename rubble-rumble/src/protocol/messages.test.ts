@@ -3,8 +3,11 @@ import { createBoard } from '../rules/cells';
 import { encodeBoard } from './boardRows';
 import {
   decodeClientMessage,
+  CLOSING_ERROR_CODES,
   decodeServerMessage,
   encodeMessage,
+  ERROR_CODES,
+  isClosingError,
   MAX_MESSAGE_LENGTH,
   MAX_PLAYER_NAME_LENGTH,
   MAX_SEATS,
@@ -124,5 +127,15 @@ describe('decodeServerMessage', () => {
       decodeServerMessage(json({ type: 'lockAccepted', pieceIndex: 0, linesCleared: 0, effects: [{}] })),
     ).toBeNull();
     expect(decodeServerMessage('{')).toBeNull();
+  });
+});
+
+describe('isClosingError', () => {
+  it('closes only on the closing codes', () => {
+    for (const code of ERROR_CODES) {
+      expect(isClosingError(code)).toBe(CLOSING_ERROR_CODES.some((closing) => closing === code));
+    }
+    expect(isClosingError('notHost')).toBe(false);
+    expect(isClosingError('cannotStart')).toBe(false);
   });
 });

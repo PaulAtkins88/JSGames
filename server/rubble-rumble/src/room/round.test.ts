@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Seat } from '../../../../rubble-rumble/src/protocol/messages';
 import { createBoard } from '../../../../rubble-rumble/src/rules/cells';
 import type { Placement } from '../../../../rubble-rumble/src/rules/placement';
-import { isInRound, lockInRound, removeFromRound, startRound, type Round, type RoundLockOutcome } from './round';
-import { dropAtSpawn } from './spawnDrops';
+import { isInRound, lockForSeat, removeFromRound, newRound, type Round, type RoundLockOutcome } from './round';
+import { dropAtSpawn } from '../../test/spawnDrops';
 
 const SEED = 12345;
 
@@ -27,7 +27,7 @@ const accepted = (outcome: RoundLockOutcome) => {
 const topOut = (start: Round, seat: Seat): { round: Round; locks: number } => {
   let round = start;
   for (let locks = 1; locks < 100; locks += 1) {
-    const outcome = accepted(lockInRound(round, seat, placementFor(round, seat)));
+    const outcome = accepted(lockForSeat(round, seat, placementFor(round, seat)));
     round = outcome.round;
     if (outcome.knockedOut) {
       return { round, locks };
@@ -36,9 +36,9 @@ const topOut = (start: Round, seat: Seat): { round: Round; locks: number } => {
   throw new Error('never knocked out');
 };
 
-describe('startRound', () => {
+describe('newRound', () => {
   it('puts every seat on an empty board with piece 0 next', () => {
-    expect(startRound(SEED, [1, 3])).toEqual({
+    expect(newRound(SEED, [1, 3])).toEqual({
       seed: SEED,
       players: [
         { seat: 1, board: createBoard(), nextPieceIndex: 0 },
@@ -48,10 +48,10 @@ describe('startRound', () => {
   });
 });
 
-describe('lockInRound', () => {
+describe('lockForSeat', () => {
   it('accepts a good placement, locks it and moves on to the next piece', () => {
-    const round = startRound(SEED, [1, 2]);
-    const outcome = accepted(lockInRound(round, 1, placementFor(round, 1)));
+    const round = newRound(SEED, [1, 2]);
+    const outcome = accepted(lockForSeat(round, 1, placementFor(round, 1)));
     expect(outcome).toMatchObject({ pieceIndex: 0, linesCleared: 0, knockedOut: false });
     expect(outcome.board).not.toEqual(createBoard());
     expect(outcome.round.players.find((player) => player.seat === 1)).toMatchObject({ nextPieceIndex: 1 });
@@ -59,15 +59,15 @@ describe('lockInRound', () => {
   });
 
   it('does not change the round it was given', () => {
-    const round = startRound(SEED, [1, 2]);
-    lockInRound(round, 1, placementFor(round, 1));
-    expect(round).toEqual(startRound(SEED, [1, 2]));
+    const round = newRound(SEED, [1, 2]);
+    lockForSeat(round, 1, placementFor(round, 1));
+    expect(round).toEqual(newRound(SEED, [1, 2]));
   });
 
   it('rejects the wrong piece, giving the server next index and the unchanged board', () => {
-    const round = startRound(SEED, [1, 2]);
+    const round = newRound(SEED, [1, 2]);
     const placement = { ...placementFor(round, 1), pieceIndex: 5 };
-    expect(lockInRound(round, 1, placement)).toEqual({
+    expect(lockForSeat(round, 1, placement)).toEqual({
       type: 'rejected',
       reason: 'wrongPiece',
       pieceIndex: 0,
@@ -76,16 +76,16 @@ describe('lockInRound', () => {
   });
 
   it('rejects a placement that overlaps the stack and a floating one, with the true board', () => {
-    const start = startRound(SEED, [1, 2]);
-    const first = accepted(lockInRound(start, 1, placementFor(start, 1)));
+    const start = newRound(SEED, [1, 2]);
+    const first = accepted(lockForSeat(start, 1, placementFor(start, 1)));
     const good = placementFor(first.round, 1);
-    expect(lockInRound(first.round, 1, { ...good, row: good.row + 1 })).toMatchObject({
+    expect(lockForSeat(first.round, 1, { ...good, row: good.row + 1 })).toMatchObject({
       type: 'rejected',
       reason: 'doesNotFit',
       pieceIndex: 1,
       board: first.board,
     });
-    expect(lockInRound(first.round, 1, { ...good, row: good.row - 1 })).toMatchObject({
+    expect(lockForSeat(first.round, 1, { ...good, row: good.row - 1 })).toMatchObject({
       type: 'rejected',
       reason: 'notResting',
       pieceIndex: 1,
@@ -101,7 +101,7 @@ describe('lockInRound', () => {
       throw new Error('piece 0 should spawn on an empty board');
     }
     const round: Round = { seed: SEED, players: [{ seat: 1, board: wall, nextPieceIndex: 0 }] };
-    expect(lockInRound(round, 1, onFloor)).toEqual({
+    expect(lockForSeat(round, 1, onFloor)).toEqual({
       type: 'rejected',
       reason: 'unreachable',
       pieceIndex: 0,
@@ -110,21 +110,21 @@ describe('lockInRound', () => {
   });
 
   it('rejects a rotation that is not a turn count as not fitting', () => {
-    const round = startRound(SEED, [1, 2]);
-    expect(lockInRound(round, 1, { ...placementFor(round, 1), rotation: 9 })).toMatchObject({
+    const round = newRound(SEED, [1, 2]);
+    expect(lockForSeat(round, 1, { ...placementFor(round, 1), rotation: 9 })).toMatchObject({
       type: 'rejected',
       reason: 'doesNotFit',
     });
   });
 
   it('says notInRound for a seat that is not in the round', () => {
-    const round = startRound(SEED, [1, 2]);
-    expect(lockInRound(removeFromRound(round, 2), 2, placementFor(round, 2))).toEqual({ type: 'notInRound' });
-    expect(lockInRound(round, 4, placementFor(round, 1))).toEqual({ type: 'notInRound' });
+    const round = newRound(SEED, [1, 2]);
+    expect(lockForSeat(removeFromRound(round, 2), 2, placementFor(round, 2))).toEqual({ type: 'notInRound' });
+    expect(lockForSeat(round, 4, placementFor(round, 1))).toEqual({ type: 'notInRound' });
   });
 
   it('knocks a player out once their next piece cannot spawn, and removes them from the round', () => {
-    const { round, locks } = topOut(startRound(SEED, [1, 2]), 2);
+    const { round, locks } = topOut(newRound(SEED, [1, 2]), 2);
     expect(locks).toBeGreaterThan(1);
     expect(isInRound(round, 2)).toBe(false);
     expect(isInRound(round, 1)).toBe(true);

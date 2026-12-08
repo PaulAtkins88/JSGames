@@ -29,7 +29,7 @@ npm run dev:rubble-server # Rubble Rumble room server (wrangler dev, local only)
 npm run build        # tsc --noEmit, then vite build into dist/
 npm run preview      # serve dist/ to check the production build
 npm run typecheck    # tsc --noEmit for the site, then for amplify/ and server/rubble-rumble/
-npm test             # vitest run (game logic + catalogue)
+npm test             # vitest run (game logic + catalogue; a two-player test starts the room server locally with wrangler)
 npm run format       # prettier --write .
 npm run format:check # prettier --check . (CI gate)
 npm run verify       # format:check + typecheck + test + build: run before every PR
@@ -81,7 +81,8 @@ npm run verify       # format:check + typecheck + test + build: run before every
   `http://localhost:5173` (`ALLOWED_ORIGINS` in `wrangler.jsonc`): if another Vite server holds
   5173 and this one moves to 5174, the lobby cannot connect. **Never run `wrangler login` or
   `wrangler deploy` from here**; the deploy is its own change (#23). The server has its own
-  `tsconfig.json` (Workers types, no DOM), which `npm run typecheck` runs.
+  `tsconfig.json` (Workers types, no DOM), and `server/rubble-rumble/test/` has its own Node-typed
+  `tsconfig.json` (the Workers `WebSocket` type clashes with Node's); `npm run typecheck` runs both.
 - **Trap: `amplify/` needs `esbuild` and `tsx`.** Amplify bundles the Lambda with the local
   `esbuild`; without it CDK falls back to Docker, which the Amplify build does not have.
 - **`overrides` in `package.json` are security patches** for packages Amplify's tools pull in. Drop

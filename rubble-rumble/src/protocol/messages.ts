@@ -40,10 +40,15 @@ export const ERROR_CODES = [
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 /**
- * The codes that end a connection: they only come before a socket has a seat (or instead of one).
- * Any other code is sent to a seated player, who stays in the room.
+ * The codes the page treats as the end of its connection. `protocolMismatch`, `roomNotFound` and
+ * `roomFull` only come before a seat is held, and the server closes the socket after them.
+ * `invalidMessage` can also reach a seated socket, which the server keeps open, but the page treats
+ * it as closing and leaves, which frees the seat. `notHost` and `cannotStart` leave the player in the room.
  */
 export const CLOSING_ERROR_CODES = ['invalidMessage', 'protocolMismatch', 'roomNotFound', 'roomFull'] as const;
+
+/** True for an error the page treats as ending the connection; any other error leaves the player in the room. */
+export const isClosingError = (code: ErrorCode): boolean => CLOSING_ERROR_CODES.some((closing) => closing === code);
 
 const seatSchema = z.literal(SEATS);
 export type Seat = z.output<typeof seatSchema>;

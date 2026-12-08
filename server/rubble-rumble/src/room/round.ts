@@ -42,7 +42,7 @@ export type RoundLockOutcome =
     };
 
 /** A round with every given seat on an empty board, about to lock piece 0. */
-export const startRound = (seed: number, seats: readonly Seat[]): Round => ({
+export const newRound = (seed: number, seats: readonly Seat[]): Round => ({
   seed,
   players: seats.map((seat) => ({ seat, board: createBoard(), nextPieceIndex: 0 })),
 });
@@ -58,7 +58,7 @@ export const removeFromRound = (round: Round, seat: Seat): Round => ({
  * Checks one lock from `seat` with the shared placement rules and, when it passes, locks it. A
  * player whose next piece has no room to spawn is knocked out and leaves `round.players`.
  */
-export function lockInRound(round: Round, seat: Seat, placement: Placement): RoundLockOutcome {
+export function lockForSeat(round: Round, seat: Seat, placement: Placement): RoundLockOutcome {
   const player = round.players.find((candidate) => candidate.seat === seat);
   if (player === undefined) {
     return { type: 'notInRound' };

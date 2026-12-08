@@ -1,13 +1,13 @@
 import {
   MAX_PLAYER_NAME_LENGTH,
   PROTOCOL_VERSION,
+  isClosingError,
   type ClientMessage,
   type Seat,
   type ServerMessage,
 } from '../protocol/messages';
 import { byId } from '../dom';
 import { ROOM_CODE_LENGTH } from '../protocol/roomCode';
-import { isClosingError } from '../online/onlinePlay';
 import { RoomSession, type RoomState, type RoundListener } from '../online/roomSession';
 import {
   canStartRound,
@@ -102,6 +102,10 @@ export function startLobby(round: RoundListener): void {
   };
 
   const handleMessage = (from: RoomSession, message: ServerMessage): void => {
+    // A session the player has already left may still deliver messages: ignore them.
+    if (from !== session) {
+      return;
+    }
     switch (message.type) {
       case 'welcome':
         say('');
@@ -123,6 +127,9 @@ export function startLobby(round: RoundListener): void {
   };
 
   const handleLost = (from: RoomSession): void => {
+    if (from !== session) {
+      return;
+    }
     say(from.seat !== null ? 'Lost the connection to the room.' : UNREACHABLE_TEXT);
     leaveRoom();
   };

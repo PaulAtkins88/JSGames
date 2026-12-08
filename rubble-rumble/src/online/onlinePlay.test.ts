@@ -1,15 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { CLOSING_ERROR_CODES, ERROR_CODES, type PlayerSummary, type Seat } from '../protocol/messages';
+import type { PlayerSummary, Seat } from '../protocol/messages';
 import { pieceAt } from '../rules/bag';
 import { applyAction, fallingPiece, ghostPiece, startRound } from '../playerRound';
-import {
-  afterLockAccepted,
-  applyRoomVerdict,
-  isClosingError,
-  isInRound,
-  lockMessage,
-  opponentsInRound,
-} from './onlinePlay';
+import { afterLockAccepted, applyRoomVerdict, isInRound, lockMessage, opponentsInRound } from './onlinePlay';
 
 const SEED = 4242;
 
@@ -19,16 +12,6 @@ const player = (seat: Seat, inRound: boolean): PlayerSummary => ({
   ready: false,
   tally: 0,
   inRound,
-});
-
-describe('isClosingError', () => {
-  it('closes only on the closing codes', () => {
-    for (const code of ERROR_CODES) {
-      expect(isClosingError(code)).toBe(CLOSING_ERROR_CODES.some((closing) => closing === code));
-    }
-    expect(isClosingError('notHost')).toBe(false);
-    expect(isClosingError('cannotStart')).toBe(false);
-  });
 });
 
 describe('lockMessage', () => {

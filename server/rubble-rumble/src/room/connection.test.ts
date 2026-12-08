@@ -16,7 +16,7 @@ import {
   type SocketState,
 } from './connection';
 import { createRoom, roomStateMessage, type Room } from './room';
-import { dropAtSpawn } from './spawnDrops';
+import { dropAtSpawn } from '../../test/spawnDrops';
 
 const CODE = 'ABCD';
 const SEED = 4242;
@@ -144,6 +144,11 @@ describe('handleDisconnect', () => {
     });
   });
 
+  it('broadcasts nothing for a seat that is not taken', () => {
+    const room = roomWith(2);
+    expect(handleDisconnect(room, { kind: 'seated', seat: 4 })).toEqual({ room, broadcasts: [] });
+  });
+
   it('changes nothing for a socket that never took a seat', () => {
     const room = roomWith(2);
     expect(handleDisconnect(room, joining)).toEqual({ room, broadcasts: [] });
@@ -184,6 +189,13 @@ describe('setReady', () => {
     expect(roomAfter(outcome).players.map((player) => player.ready)).toEqual([false, true]);
     expect(outcome.broadcasts).toEqual([all(roomStateMessage(roomAfter(outcome)))]);
     expect(outcome.close).toBe(false);
+  });
+
+  it('saves and broadcasts nothing when the flag is unchanged', () => {
+    const room = roomWith(2);
+    const outcome = act(room, 2, { type: 'setReady', ready: false });
+    expect(outcome.room).toBe(room);
+    expect(outcome.broadcasts).toEqual([]);
   });
 });
 

@@ -24,6 +24,7 @@ import {
   KNOCKED_OUT_HEADING,
   NEXT_ROUND_TEXT,
   RESYNC_TEXT,
+  ROUND_ENDED_HEADING,
   roundOverHeading,
   WATCHING_TEXT,
 } from './online/roundText';
@@ -68,9 +69,14 @@ const miniBoards = new MiniBoards(byId('opponents', HTMLElement), byId('opponent
 
 // #region state
 let phase: Phase = 'idle';
+/**
+ * `mode` is whose round the board shows; `online` is the session of the round in progress, null
+ * between rounds. After `roundOver` the board still shows the online result (`mode: 'online'`,
+ * `online: null`), and solo play between rounds is allowed on purpose.
+ */
 let mode: BoardMode = 'solo';
 let round: PlayerRound | null = null;
-/** The room whose round this page is in, from `roundStarting` until `roundOver` or leaving. */
+/** The room whose round is in progress, from `roundStarting` until the round ends or the player leaves. */
 let online: RoomSession | null = null;
 /** True from `roundStarting` until the room state that names who is in the round. */
 let awaitingPlayers = false;
@@ -258,6 +264,9 @@ function onRoundMessage(message: RoundMessage, session: RoomSession): void {
       case 'roomState':
         if (message.phase === 'playing') {
           followRoom(message.players, session.seat);
+        } else {
+          // Back in the lobby with no `roundOver` seen: the round ended without telling us.
+          endOnlineRound(ROUND_ENDED_HEADING);
         }
         break;
       case 'lockAccepted':
@@ -410,7 +419,8 @@ for (const key of document.querySelectorAll<HTMLButtonElement>('.rubble__key')) 
   });
 }
 
-// A hidden tab pauses a solo round only: an online round goes on without this player.
+// A hidden tab pauses a solo round. An online round does not pause, but a hidden tab stops
+// requestAnimationFrame, so the piece waits until the tab is back (lock deadlines come in #27).
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && phase === 'running' && online === null) {
     togglePause();

@@ -15,7 +15,7 @@ import { pieceAt } from '../../../rubble-rumble/src/rules/bag';
 import { createBoard, type Board } from '../../../rubble-rumble/src/rules/cells';
 import { lockAndClear } from '../../../rubble-rumble/src/rules/lock';
 import { spawnPiece } from '../../../src/shared/blocks/piece';
-import { dropAtSpawn } from '../src/room/spawnDrops';
+import { dropAtSpawn } from './spawnDrops';
 
 /**
  * Two clients play one whole round against the real Worker, run locally by wrangler (no account, no

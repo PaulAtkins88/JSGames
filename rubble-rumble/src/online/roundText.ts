@@ -24,5 +24,8 @@ export function roundOverHeading(winner: Seat | null, mySeat: Seat | null, playe
   return `${name} wins the round`;
 }
 
+/** The heading when the round ended without a `roundOver` reaching us (a room that is back in the lobby). */
+export const ROUND_ENDED_HEADING = 'The round is over';
+
 /** The text alternative for a mini board. */
 export const miniBoardLabel = (name: string, out: boolean): string => `${name}'s board${out ? ', out' : ''}`;

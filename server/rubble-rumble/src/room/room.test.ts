@@ -12,8 +12,8 @@ import {
   type LockOutcome,
   type Room,
 } from './room';
-import { startRound as startRoundOf } from './round';
-import { dropAtSpawn } from './spawnDrops';
+import { newRound } from './round';
+import { dropAtSpawn } from '../../test/spawnDrops';
 
 const SEED = 777;
 const player = (seat: Seat, name: string, extra: { ready?: boolean; tally?: number } = {}) => ({
@@ -113,7 +113,9 @@ describe('leaveRoom', () => {
 
   it('changes nothing for a free seat', () => {
     const room = roomOf('A', 'B');
-    expect(leaveRoom(room, 5)).toEqual({ type: 'left', room, roundEnd: null });
+    const outcome = leaveRoom(room, 5);
+    expect(outcome).toEqual({ type: 'left', room, roundEnd: null });
+    expect(outcome.type === 'left' && outcome.room).toBe(room);
   });
 });
 
@@ -178,6 +180,13 @@ describe('setReady', () => {
     expect(setReady(room, 2, false).players.map((candidate) => candidate.ready)).toEqual([false, false]);
     const playing = setReady(playingRoom('A', 'B'), 1, true);
     expect(playing.players[0]?.ready).toBe(true);
+  });
+
+  it('returns the same room when the flag is unchanged', () => {
+    const room = roomOf('A', 'B');
+    expect(setReady(room, 2, false)).toBe(room);
+    const ready = setReady(room, 2, true);
+    expect(setReady(ready, 2, true)).toBe(ready);
   });
 });
 
@@ -288,7 +297,7 @@ describe('a round in a room', () => {
   });
 
   it('ends a round with no winner when the last player in it leaves', () => {
-    const lone: Room = { ...roomOf('A', 'B'), round: startRoundOf(SEED, [1]) };
+    const lone: Room = { ...roomOf('A', 'B'), round: newRound(SEED, [1]) };
     const outcome = leaveRoom(lone, 1);
     expect(outcome).toMatchObject({ type: 'left', roundEnd: { winner: null } });
     if (outcome.type === 'left') {

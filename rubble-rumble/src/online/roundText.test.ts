@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countdownLabel, GO_TEXT, miniBoardLabel, roundOverHeading } from './roundText';
+import { countdownLabel, GO_TEXT, miniBoardLabel, ROUND_ENDED_HEADING, roundOverHeading } from './roundText';
 
 describe('countdownLabel', () => {
   it('counts whole seconds down, rounding up', () => {
@@ -33,5 +33,11 @@ describe('miniBoardLabel', () => {
   it('says whose board it is, and when they are out', () => {
     expect(miniBoardLabel('Sam', false)).toBe("Sam's board");
     expect(miniBoardLabel('Sam', true)).toBe("Sam's board, out");
+  });
+});
+
+describe('ROUND_ENDED_HEADING', () => {
+  it('is a plain statement that needs no winner', () => {
+    expect(ROUND_ENDED_HEADING).toBe('The round is over');
   });
 });

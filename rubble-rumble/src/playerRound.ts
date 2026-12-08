@@ -5,11 +5,11 @@ import { lockAndClear } from './rules/lock';
 
 /**
  * Where one player's round stands. `locked` is a piece already written into the board, waiting for
- * the next one: solo play spawns it at once, online play only after the room server's reply.
+ * the next spawn; `linesBefore` is the line count from before that lock, so a resync can undo it.
  */
 export type RoundState =
   | { readonly kind: 'falling'; readonly piece: ActivePiece }
-  | { readonly kind: 'locked'; readonly piece: ActivePiece }
+  | { readonly kind: 'locked'; readonly piece: ActivePiece; readonly linesBefore: number }
   | { readonly kind: 'knockedOut' };
 
 /** One player's round: a board, a seeded piece sequence and the falling piece. Immutable. */
@@ -56,7 +56,12 @@ export const startRound = (seed: number): PlayerRound => {
 /** Locks the piece and clears full rows. The next piece waits for `spawnNext`. */
 function lock(round: PlayerRound, piece: ActivePiece): PlayerRound {
   const { board, linesCleared } = lockAndClear(round.board, piece);
-  return { ...round, board, linesCleared: round.linesCleared + linesCleared, state: { kind: 'locked', piece } };
+  return {
+    ...round,
+    board,
+    linesCleared: round.linesCleared + linesCleared,
+    state: { kind: 'locked', piece, linesBefore: round.linesCleared },
+  };
 }
 
 /** Spawns the piece after the locked one (rows are cleared first, so a clear cannot knock you out). */
@@ -68,11 +73,15 @@ export function spawnNext(round: PlayerRound): PlayerRound {
   return { ...round, pieceIndex, state: spawnAt(round.board, round.seed, pieceIndex) };
 }
 
-/** Snaps to the room server's board and spawns the piece it expects next. */
+/**
+ * Snaps to the room server's board and spawns the piece it expects next. A locked piece that was
+ * refused takes its line clears with it.
+ */
 export const resync = (round: PlayerRound, board: Board, pieceIndex: number): PlayerRound => ({
   ...round,
   board,
   pieceIndex,
+  linesCleared: round.state.kind === 'locked' ? round.state.linesBefore : round.linesCleared,
   state: spawnAt(board, round.seed, pieceIndex),
 });
 

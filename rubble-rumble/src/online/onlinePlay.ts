@@ -1,18 +1,9 @@
-import {
-  CLOSING_ERROR_CODES,
-  type ClientMessage,
-  type ErrorCode,
-  type PlayerSummary,
-  type Seat,
-} from '../protocol/messages';
-import { spawnNext, type PlayerRound } from '../playerRound';
-
 /** The pure decisions of an online round: what to send after a lock, and what each reply changes. */
 
-export type LockMessage = Extract<ClientMessage, { type: 'lock' }>;
+import type { ClientMessage, PlayerSummary, Seat } from '../protocol/messages';
+import { spawnNext, type PlayerRound } from '../playerRound';
 
-/** True for an error that ends the connection; any other error leaves the player in the room. */
-export const isClosingError = (code: ErrorCode): boolean => CLOSING_ERROR_CODES.some((closing) => closing === code);
+export type LockMessage = Extract<ClientMessage, { type: 'lock' }>;
 
 /** The placement to send for a piece waiting for its reply, or null when no piece is locked. */
 export function lockMessage(round: PlayerRound): LockMessage | null {
