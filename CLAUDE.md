@@ -69,6 +69,8 @@ npm run verify       # format:check + typecheck + test + build: run before every
   `npx ampx sandbox` (your own AWS credentials, your own table) and put its URL in `.env.local`.
 - **Trap: `amplify/` needs `esbuild` and `tsx`.** Amplify bundles the Lambda with the local
   `esbuild`; without it CDK falls back to Docker, which the Amplify build does not have.
+- **`overrides` in `package.json` are security patches** for packages Amplify's tools pull in. Drop
+  each one once Amplify's own dependencies include the fixed version.
 - **AWS set-up the build depends on** (Amplify app `dczjfe6djnjz9`, account `476906160450`,
   `ap-southeast-2`; none of it lives in this repo, so check it first when a deploy breaks):
   - Build image **Amazon Linux 2023**. Amazon Linux 2 cannot run Node 24 (`GLIBC_2.27 not found`).
