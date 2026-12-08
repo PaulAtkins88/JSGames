@@ -1,16 +1,16 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Snake Game</title>
-    <link rel="stylesheet" type="text/css" href="styles.css" />
+    <link rel="stylesheet" type="text/css" href="./styles.css" />
   </head>
   <body>
     <div id="game-container">
       <h1 id="game-title">Snake Game</h1>
       <h2 id="game-subtitle">Created by Copilot!</h2>
-      <h3 id="prompt-count">
-        This took roughly 10 prompts to achieve this outcome.
-      </h3>
+      <h3 id="prompt-count">This took roughly 10 prompts to achieve this outcome.</h3>
       <canvas id="game-board" width="800" height="600"></canvas>
       <button id="start-button">Start Game</button>
       <table id="score-table">
@@ -25,6 +25,6 @@
         </tr>
       </table>
     </div>
-    <script src="snake.js"></script>
+    <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

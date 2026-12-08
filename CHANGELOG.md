@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Catalogue links to Pro Court Squash 3D, Neon Doom Pit and Paperclips, which open in a new tab.
+- Tag filters (Arcade, Puzzle, 3D, Multiplayer, Idle) on the catalogue.
+- Snake: WASD keys, swipe controls on phones and turning corner sprites.
+
+### Changed
+
+- Catalogue redesigned as Paul's Arcade, with readable text and a layout that fits phones.
+- Tetris and Snake rewritten in TypeScript on Vite, with unit tests for the game rules.
+- Snake's board scales to fit small screens.
+- Tetris music starts when you press Start (browsers block it on page load).
+
+### Fixed
+
+- Snake no longer crashes on load, and can no longer turn back into itself.
+- Snake shows your saved high score when the page opens.
+- Tetris Restart and Reset now start a new game instead of freezing the board.
+- Tetris clears full lines before it checks for game over.
+- Tetris no longer drops a piece several rows after you resume from a pause.
+- Tetris keeps your best score between visits.
+- Tetris ignores keys and swipes while paused, and no longer scrolls the page while you play.
+- Tetris no longer overwrites the high score table when it cannot load it, and skips a blank name.
+
+## [1.0.0] - 2023-12-31
+
+### Added
+
+- Catalogue page with Tetris, Tetris (React) and Snake.
+- Tetris with next-piece preview, music, sound effects, touch controls and a shared high score table.
+- Snake with sprites, sound effects and a local high score.

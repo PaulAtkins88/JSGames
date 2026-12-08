@@ -1,63 +1,42 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en-AU">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Browser games built by Paul Atkins: Tetris, Snake, 3D squash and more." />
+    <meta name="theme-color" content="#05060a" />
     <title>Paul Atkins' Games</title>
-    <link href="styles.css" rel="stylesheet" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Press+Start+2P&display=swap"
+      rel="stylesheet"
+    />
+    <link href="./src/catalogue/styles.css" rel="stylesheet" />
   </head>
   <body>
-    <div class="container">
-      <div id="outer-heading">
-        <h1 id="inner-heading">My JS Games!</h1>
-      </div>
-      <p>Choose a game to play:</p>
-      <div class="grid">
-        <a href="tetris/index.html" class="card">
-          <div class="image-container">
-            <img src="tetris/thumbnail.png" alt="Tetris" />
-          </div>
-          <div>
-            <h2>Tetris (Vanilla JS)</h2>
-            <p>
-              A classic game of Tetris. I made this game in vanilla javascript
-              with the help of GitHub Copilot. Use the arrow keys to move the
-              pieces around the board. Use the space bar to rotate the pieces.
-              This will keep high score among all players.
-            </p>
-            <span>Play Tetris (Vanilla JS)</span>
-          </div>
-        </a>
-        <a href="tetris_react/index.html" class="card">
-          <div class="image-container">
-            <img src="tetris_react/thumbnail.png" alt="Tetris React" />
-          </div>
-          <div>
-            <h2>Tetris (TS React)</h2>
-            <p>
-              I made this version of tetris following a cool tutorial by Conner
-              Ardman on YouTube. I thought the boilerplate he creates was really
-              clean but then I added some features of my own.
-            </p>
-            <span>Play Tetris (TS React)</span>
-          </div>
-        </a>
+    <main class="arcade">
+      <header class="marquee">
+        <div class="marquee__frame">
+          <h1 class="marquee__title">Paul's Arcade</h1>
+        </div>
+        <p class="marquee__tagline">Insert coin. Pick a cabinet. No queue.</p>
+      </header>
 
-        <a href="snake/index.html" class="card">
-          <div class="image-container">
-            <img src="snake/thumbnail.png" alt="Snake" />
-          </div>
-          <div>
-            <h2>Snake</h2>
-            <p>
-              A classic game of snake. Use the arrow keys to move the snake
-              around the board. Eat the apples to grow longer. Don't run into
-              the walls or yourself!
-            </p>
-            <span>Play Snake</span>
-          </div>
-        </a>
-      </div>
-    </div>
+      <nav class="filters" aria-label="Filter games">
+        <ul class="filters__list" id="filters"></ul>
+      </nav>
+
+      <p class="count" id="count" aria-live="polite"></p>
+      <ul class="grid" id="games"></ul>
+
+      <footer class="credits">
+        <p>
+          Built by Paul Atkins.
+          <a href="https://github.com/PaulAtkins88/JSGames" target="_blank" rel="noopener">Source on GitHub</a>
+        </p>
+      </footer>
+    </main>
+    <script type="module" src="./src/catalogue/main.ts"></script>
   </body>
 </html>
