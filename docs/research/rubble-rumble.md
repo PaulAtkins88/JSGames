@@ -1,10 +1,11 @@
 # Research: an online falling-block battle game
 
 - **Date:** 08/12/2026
-- **Status:** research only, no game code yet. The hosting and network decision is
-  [ADR 0003](../adr/0003-block-battle-hosting-and-network-model.md) (Accepted 08/12/2026: Cloudflare Durable Objects).
-- **Working title:** _Block Battle_. This is a placeholder. The game needs its own name before it
-  ships (see [Naming](#naming)).
+- **Status:** research and design, no game code yet. The hosting and network decision is
+  [ADR 0003](../adr/0003-block-battle-hosting-and-network-model.md) (Accepted 08/12/2026: Cloudflare
+  Durable Objects). The design was settled with Paul on 08/12/2026 (see
+  [Design decisions](#design-decisions-grilling-08122026)).
+- **Name:** Rubble Rumble (see [Naming](#naming)). The working title was _Block Battle_.
 
 Paul wants an online multiplayer game for Paul's Arcade in the spirit of TetriNET, which he played
 with uni friends in the early 2000s: each player has their own board, and special blocks let you
@@ -156,21 +157,59 @@ server.
 An original game: its own name, its own look in the arcade style (`src/shared/arcade.css`), its own
 special set and its own attack rules.
 
-### Game rules (first cut)
+### Design decisions (grilling, 08/12/2026)
+
+Settled with Paul, one question at a time. The rules, protocol and build plan below follow them,
+and the words in bold are defined in `CONTEXT.md`.
+
+1. **Platform:** desktop first, phones can play. The keyboard is the main control; a phone gets
+   touch controls and taps an opponent's board to aim. Phone polish waits for the polish slice.
+2. **Aim:** every player always aims at one opponent. The first aim is the next player along; Tab,
+   a number key or a tap changes it. Line-clear attacks and charges fired at others go to the aim.
+   When the aimed player is knocked out, the aim moves to the next player still in.
+3. **When attacks land:** after the target's next lock, never mid-fall. Attacks wait in the
+   target's incoming, shown as a meter beside the board. A player's own Sweep and Settle land the
+   same way, so a board only ever changes at a lock.
+4. **Cancelling:** a line-clear attack first cancels rows in the attacker's own incoming; only what
+   is left goes to the aim. Clearing 4 lines with 1 row incoming cancels it and sends 2.
+5. **Charge set:** all 8 from the table below (Rubble, Spike, Tilt, Leech, Echo, Sweep, Settle,
+   Shield). Shield now clears the user's incoming. Built in two slices: attacks, then tactics and
+   defence.
+6. **Bank:** holds 5; a 6th charge is lost. `E` fires the front charge at the aim, `Q` fires it on
+   yourself, `R` moves it to the back (three buttons on a phone). An attack charge fired on
+   yourself, or a defence charge fired at the aim, does nothing and stays in the bank. Leech only
+   works at the aim; Echo only works on yourself.
+7. **Earning charges:** every 2 lines a player clears puts 1 charge on a random block in their
+   stack (none if the stack is empty); the server picks the block and the kind. The rate is one
+   number, to tune after playtests.
+8. **Board:** 10 wide by 20 high, the same as Tetris on this site.
+9. **No matches:** last player standing wins the round, and the room keeps a tally of round wins
+   per player. The host starts each next round. No match state, no "first to N" setting.
+10. **Late joiners and drops:** someone who joins mid-round gets a seat and watches until the next
+    round. A player who drops mid-round has 30 seconds to rejoin, with their lock deadline paused;
+    after that they are knocked out of the round but keep their seat and tally. If the host leaves
+    or drops, the next seat becomes host.
+11. **Controls:** the site Tetris keys (arrows, Up rotates, Down soft drop, Space hard drop) plus
+    Z to rotate the other way, Tab or 1-6 to change aim, and E, Q and R for the bank. Tab is only
+    captured while a round is running, so keyboard users can still leave the game. A ghost piece
+    shows where the piece will land. No hold piece.
+12. **Name:** Rubble Rumble (see [Naming](#naming)).
+
+### Game rules
 
 - **Board:** 10 wide by 20 high, the same as this repo's Tetris, so the existing shapes and rotation
   carry over. All players share one piece sequence, a seeded 7-bag (each of the seven tetrominoes
   once per bag, in a shuffled order). The server picks the seed for each round.
 - **Rooms:** 2 to 6 players. The player who creates the room is the **host**: they change settings
-  and start the round. If the host leaves, the next player takes over.
-- **Aim:** each player has one opponent **aimed** (Tab or tap a mini board). Line-clear attacks and
-  specials go to the aimed opponent unless the player picks another.
-- **Line-clear attacks:** clearing 2, 3 or 4 lines at once sends 1, 2 or 3 **rubble** rows (grey
-  rows with one gap) to the aimed opponent. A single line sends nothing.
-- **Charges (our specials):** after each line clear, there is a chance that a block already in your
-  stack becomes **charged** with a random special. Clear a row that holds a charge and it goes into
-  your **bank** (up to 5; extras are lost). Use the front charge on the aimed opponent (`E`), on
-  yourself (`Q`), or cycle the bank (`R`).
+  and start each round. If the host leaves, the next seat takes over.
+- **Aim:** each player always aims at one opponent (Tab, 1-6 or a tap on a mini board). Line-clear
+  attacks and charges fired at others go to the aim.
+- **Line-clear attacks:** clearing 2, 3 or 4 lines at once makes 1, 2 or 3 **rubble** rows (grey
+  rows with one gap). They first **cancel** rows in your own incoming; the rest go to your aim. A
+  single line makes nothing.
+- **Charges (our specials):** every 2 lines you clear puts a **charge** on a random block already in
+  your stack. Clear a row that holds a charge and it goes into your **bank** (up to 5; extras are
+  lost). Fire the front charge at your aim (`E`) or on yourself (`Q`), or cycle the bank (`R`).
 - **The charge set** (original names, icons and colours, no letters). Every effect is a pure
   change to a board or bank, so the server can apply and enforce all of them:
 
@@ -183,19 +222,20 @@ special set and its own attack rules.
   | Echo   | tactic  | your next line-clear attack sends double                |
   | Sweep  | defence | clear your bottom 2 rows                                |
   | Settle | defence | blocks fall straight down to fill the gaps under them   |
-  | Shield | defence | cancel the next attack that would land on you           |
+  | Shield | defence | clear your incoming                                     |
 
   Effects that only change what a player sees (hiding the board, swapping controls) are left out on
   purpose: the server cannot enforce them, and a modified client could ignore them.
 
-- **When attacks land:** an attack waits in the target's **incoming** queue and lands right after
-  the target's next piece locks, before the next piece appears. The incoming queue is drawn as a
-  meter beside the board so the target sees it coming. This differs from TetriNET (where specials
-  hit at once) and removes every race between a falling piece and an attack.
+- **When boards change:** an attack waits in the target's **incoming** and lands right after the
+  target's next piece locks, before the next piece appears. Your own Sweep and Settle land the same
+  way. Incoming is drawn as a meter beside the board so the target sees it coming. This differs
+  from TetriNET (where specials hit at once) and removes every race between a falling piece and a
+  change to the board.
 - **Speed:** gravity speeds up with lines cleared, using the `dropIntervalMs` idea from
   `tetris/src/scoring.ts`.
-- **Win:** last player standing wins the round. A match is first to _N_ round wins (a room
-  setting, default 3). Teams and spectators come later.
+- **Win:** last player standing wins the round, and the room's **tally** counts round wins. There
+  are no matches. Teams come later.
 
 ### Authority: who is trusted with what
 
@@ -243,7 +283,6 @@ export type RoomPhase = 'lobby' | 'countdown' | 'playing' | 'roundOver';
 export type BoardRows = readonly string[];
 
 export interface RoomSettings {
-  readonly roundsToWin: number;
   readonly chargesOn: boolean;
 }
 
@@ -252,7 +291,8 @@ export interface PlayerSummary {
   readonly name: string;
   readonly ready: boolean;
   readonly connected: boolean;
-  readonly roundWins: number;
+  readonly inRound: boolean; // false while a late joiner watches
+  readonly tally: number; // round wins in this room
 }
 
 /** One change the server made to a board, with every random choice already made. */
@@ -283,8 +323,8 @@ export type ClientMessage =
       readonly row: number;
       readonly col: number;
     }
-  | { readonly type: 'aim'; readonly target: Seat }
-  | { readonly type: 'useCharge'; readonly target: Seat } // own seat for defence
+  | { readonly type: 'aim'; readonly seat: Seat }
+  | { readonly type: 'fireCharge'; readonly at: 'aim' | 'self' }
   | { readonly type: 'cycleBank' }
   | { readonly type: 'chat'; readonly text: string }
   | { readonly type: 'ping'; readonly sentAt: number }
@@ -314,11 +354,11 @@ export type ServerMessage =
       readonly bank: readonly ChargeKind[];
     }
   | { readonly type: 'boardChanged'; readonly seat: Seat; readonly board: BoardRows } // opponents' mini boards
-  | { readonly type: 'incoming'; readonly seat: Seat; readonly pendingRows: number } // the incoming meter
-  | { readonly type: 'chargeUsed'; readonly from: Seat; readonly to: Seat; readonly charge: ChargeKind }
-  | { readonly type: 'playerOut'; readonly seat: Seat; readonly place: number }
+  | { readonly type: 'incoming'; readonly seat: Seat; readonly rows: number } // the incoming meter
+  | { readonly type: 'bankChanged'; readonly bank: readonly ChargeKind[] } // after a fire, cycle or Leech
+  | { readonly type: 'chargeFired'; readonly from: Seat; readonly to: Seat; readonly charge: ChargeKind }
+  | { readonly type: 'knockedOut'; readonly seat: Seat; readonly place: number }
   | { readonly type: 'roundOver'; readonly winner: Seat; readonly standings: readonly Seat[] }
-  | { readonly type: 'matchOver'; readonly winner: Seat }
   | { readonly type: 'playerLeft'; readonly seat: Seat; readonly graceMs: number }
   | { readonly type: 'chat'; readonly from: Seat; readonly text: string }
   | { readonly type: 'pong'; readonly sentAt: number }
@@ -343,7 +383,7 @@ five opponents is about 1.3 KB a lock. Far below any frame limit on the hosts be
 Copy the squash game's rules [S]:
 
 - A 4-character code from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no 0, O, 1 or I), drawn with a
-  crypto random source, redrawn on a collision. A join link is `/block-battle/?room=CODE`.
+  crypto random source, redrawn on a collision. A join link is `/rubble-rumble/?room=CODE`.
 - `welcome` gives a 128-bit reconnect token. A dropped player has a grace period (30 seconds in a
   round, 2 minutes in the lobby) to `rejoinRoom`; after that they are out of the round.
 - Limits: message size and rate per connection, failed joins per IP (so codes cannot be guessed),
@@ -367,17 +407,17 @@ shared as they are:
 Proposed layout:
 
 ```text
-src/shared/blocks/            pure, no DOM, no runtime APIs: imported by Tetris, Block Battle and the server
+src/shared/blocks/            pure, no DOM, no runtime APIs: imported by Tetris, Rubble Rumble and the server
   grid.ts                     Grid<C> generic over the cell type; size read from the grid
   tetrominoes.ts              shapes and rotate (moved from tetris/src)
   piece.ts                    ActivePiece, spawn, move, rotate, hardDrop (moved out of tetris main.ts)
-block-battle/                 the game page (one more Vite entry)
+rubble-rumble/                 the game page (one more Vite entry)
   index.html, styles.css
   src/main.ts                 the shell: canvas, input, audio, socket
   src/rules/                  pure battle rules: bag.ts, cells.ts, placement.ts (checks + reachability),
                               charges.ts, attacks.ts, round.ts
   src/protocol/               messages.ts (the union above) and schema.ts (zod)
-server/block-battle/          the room server, a thin adapter over block-battle/src/rules
+server/rubble-rumble/          the room server, a thin adapter over rubble-rumble/src/rules
   wrangler.jsonc, src/worker.ts, src/RoomObject.ts, src/room/ (pure room rules and tests)
 ```
 
@@ -512,38 +552,39 @@ the shared hours make it the weakest player experience.
 ## 4. Build plan
 
 Tracer-bullet slices: each one is thin, runs end to end and can be demoed. They are written so they
-can become GitHub issues; none are filed. Every slice ends with `npm run verify` green.
+can become GitHub issues. Every slice ends with `npm run verify` green. The name, the design and the
+glossary were settled in the grilling (see [Design decisions](#design-decisions-grilling-08122026)).
 
-1. **Pick the name.** Paul chooses the game's name (see [Naming](#naming)); ADR 0003 is already
-   accepted. Rename _Block Battle_ in these docs and add the terms (round, match, lock, charge,
-   bank, aim, incoming, rubble, host, seat) to `CONTEXT.md`.
-2. **Shared block rules.** Add `src/shared/blocks/`: `Grid<C>` with the size taken from the grid,
-   tetromino shapes and rotation, and a pure falling-piece module. Add the battle rules in
-   `block-battle/src/rules/`: cell union, seeded 7-bag, placement check with reachability, line
-   clears. Tests only; no page, no Tetris changes.
-3. **Solo board page.** `block-battle/index.html` with the arcade top bar and cabinet, keyboard and
-   touch controls, the seeded bag and the shared rules, playable alone. Add it to
-   `rolldownOptions.input` in `vite.config.ts`. Not in `GAMES` yet.
-4. **Room server skeleton, local.** `server/block-battle/` Worker and room object, the protocol
+1. **Shared block rules.** Add `src/shared/blocks/`: `Grid<C>` with the size taken from the grid,
+   tetromino shapes, rotation both ways, and a pure falling-piece module with the ghost position.
+   Add the game rules in `rubble-rumble/src/rules/`: cell union, seeded 7-bag, placement check with
+   reachability, line clears. Tests only; no page, no Tetris changes.
+2. **Solo board page.** `rubble-rumble/index.html` with the arcade top bar and cabinet, the keys
+   from decision 11, touch controls, the ghost piece, the seeded bag and the shared rules, playable
+   alone. Add it to `rolldownOptions.input` in `vite.config.ts`. Not in `GAMES` yet.
+3. **Room server skeleton, local.** `server/rubble-rumble/` Worker and room object, the protocol
    union and zod schemas, and `createRoom`, `joinRoom` and `roomState` working under `wrangler dev`.
    The page gets a lobby: create a room, see the code, join from a second tab, see both names.
-5. **Two players, one round.** `setReady`, `startRound` (host), a shared seed, `lock` checked by the
-   server, `boardChanged` drawn as mini boards, `playerOut` and `roundOver`. Plain vitest tests for
-   the pure room rules; one test with two clients against the local server.
-6. **Deploy the tracer.** Paul creates the Cloudflare account (Free plan, no card); deploy the
-   Worker from `main`; pass its URL to the Vite build as `VITE_BLOCK_BATTLE_URL` in the Amplify
+4. **Two players, one round.** `setReady`, `startRound` (host), a shared seed, `lock` checked by the
+   server, `boardChanged` drawn as mini boards, `knockedOut`, `roundOver` and the tally. Plain
+   vitest tests for the pure room rules; one test with two clients against the local server.
+5. **Deploy the tracer.** Paul creates the Cloudflare account (Free plan, no card); deploy the
+   Worker from `main`; pass its URL to the Vite build as `VITE_RUBBLE_RUMBLE_URL` in the Amplify
    console; origin check for `https://games.paulatkins.com.au`; the cost guardrails in ADR 0003.
-   Two people on two networks finish a round. Add the `GAMES` entry (`multiplayer` tag), a thumbnail and a CHANGELOG bullet.
-7. **Line-clear attacks.** Rubble rows to the aimed opponent, the incoming queue that lands after
-   the next lock, the incoming meter, and aiming by key and by tap.
-8. **Charges.** Charge placement after clears, banking, `useCharge` and `cycleBank`, and the eight
-   effects, each a pure function with tests. Could split into two issues (attacks, then defence and
-   tactics).
-9. **Robustness.** Reconnect tokens and grace periods, lock deadlines and the per-piece time
-   floor, rate and size limits, failed joins per IP, protocol version mismatch, and match play
-   (first to _N_ rounds).
-10. **Polish.** Sounds that respect the music toggle, `prefers-reduced-motion`, phone layout for up
-    to five mini boards, chat and quick reactions, room settings. Later: teams and spectators.
+   Two people on two networks finish a round. Add the `GAMES` entry (`multiplayer` tag), a
+   thumbnail and a CHANGELOG bullet.
+6. **Line-clear attacks.** Rubble rows to the aim, cancelling against your own incoming, incoming
+   that lands after the next lock, the incoming meter, and aiming by Tab, 1-6 and tap.
+7. **Charges, part 1: earning and attacks.** One charge per 2 lines placed by the server, banking
+   (5 slots), `fireCharge` and `cycleBank`, and the attack charges Rubble, Spike and Tilt, each a
+   pure function with tests.
+8. **Charges, part 2: tactics and defence.** Leech, Echo, Sweep, Settle and Shield, and the rule
+   that a charge fired the wrong way does nothing and stays in the bank.
+9. **Robustness.** Reconnect tokens and the 30-second grace, late joiners watching until the next
+   round, host hand-over, lock deadlines and the per-piece time floor, rate and size limits,
+   failed joins per IP, and protocol version mismatch.
+10. **Polish.** Phone layout for up to five mini boards and touch buttons, sounds that respect the
+    music toggle, `prefers-reduced-motion`, chat and quick reactions. Later: teams.
 
 Separate follow-up, after PR #13 merges: **move Tetris onto `src/shared/blocks/`** so both games use
 one grid and piece module.
@@ -551,8 +592,13 @@ one grid and piece module.
 ## Naming
 
 Avoid "Tetris", "Tetri-" and "TetriNET" in any name, and avoid TetriNET's letters and sphere art for
-specials. A name should say "falling blocks, versus, friends". Ideas to check for clashes before
-choosing: _Rubble Rumble_, _Stack Scrap_, _Drop Duel_, _Pile-Up Party_, _Brick Brawl_. Paul picks.
+specials. Paul chose **Rubble Rumble** on 08/12/2026: rubble is the game's attack, so the name says
+what happens. Other ideas were _Stack Scrap_, _Drop Duel_, _Pile-Up Party_ and _Brick Brawl_.
+
+A web search on 08/12/2026 found two small student projects with the same name (a 2D fighting game
+listed on RAWG, https://rawg.io/games/rubble-rumble, and an arena shooter from a Michigan State
+University course, https://gamedev.msu.edu/rubble-rumble/) and no trademark filing for it. IP
+Australia was not searched.
 
 ## Sources
 

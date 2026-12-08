@@ -2,9 +2,11 @@
 
 - **Status:** Accepted
 - **Date:** 08/12/2026
-- **Research:** [docs/research/block-battle.md](../research/block-battle.md)
+- **Research:** [docs/research/rubble-rumble.md](../research/rubble-rumble.md)
 
-_Block Battle_ is a working title. The game gets its own name before it ships.
+_Block Battle_ was the working title. On 08/12/2026 Paul named the game **Rubble Rumble**, and the
+folder and variable names below use that name. The file name of this ADR is unchanged so links
+keep working.
 
 ## Context
 
@@ -41,7 +43,7 @@ target right after the target's next lock, so a falling piece never races an att
 sends every random choice (seed, charge cells, rubble gaps), so clients apply the same pure
 functions and stay in step. A rejected lock comes back with the true board.
 
-The rules live in pure TypeScript modules (`src/shared/blocks/` and `block-battle/src/rules/`) that
+The rules live in pure TypeScript modules (`src/shared/blocks/` and `rubble-rumble/src/rules/`) that
 the page and the server both import. The protocol is a TypeScript discriminated union with zod
 schemas, versioned as in the squash game.
 
@@ -59,7 +61,7 @@ enough for a game among friends.
 #### A. Cloudflare Durable Objects, Free plan (chosen)
 
 One Durable Object per room, named by the room code, behind a small Worker. The page stays on
-Amplify and connects with a WebSocket URL passed to Vite as `VITE_BLOCK_BATTLE_URL`.
+Amplify and connects with a WebSocket URL passed to Vite as `VITE_RUBBLE_RUMBLE_URL`.
 
 - **Cost:** A$0. Free plan: 100,000 requests and 13,000 GB-seconds a day. With the WebSocket
   Hibernation API, incoming messages bill at 20 to 1 and outgoing are free, so our load is about
@@ -151,10 +153,10 @@ The aim is that this game can never produce a surprise bill.
 
 ## Consequences
 
-- A new folder `server/block-battle/` (Worker, room object, pure room rules with tests) and dev
+- A new folder `server/rubble-rumble/` (Worker, room object, pure room rules with tests) and dev
   dependencies `wrangler`, the Workers types and `zod`. `npm run typecheck` and `npm test` cover it.
 - Paul creates a Cloudflare account (Free plan, no card) and connects the deploy once; the Amplify
-  console gets `VITE_BLOCK_BATTLE_URL`.
+  console gets `VITE_RUBBLE_RUMBLE_URL`.
 - If abuse uses up the daily Free limits, the game is down until 00:00 UTC (11 am in Sydney during
   daylight saving). The room server's rate limits and failed-join limits make that unlikely.
 - The Worker and the page deploy separately. The protocol version makes a mismatch fail cleanly
