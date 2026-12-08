@@ -1,18 +1,23 @@
 // The Rubble Rumble room server: one Worker plus one Durable Object per room (ADR 0003).
-// Local only for now (`npm run dev:rubble-server`); #23 adds the deploy.
+// Cloudflare Workers Builds deploys it from `main` (docs/rubble-rumble-deploy.md). Never run
+// `wrangler deploy` or `wrangler login` by hand. `npm run dev:rubble-server` runs it locally.
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "rubble-rumble",
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
+  // Served at https://rubble-rumble.<account subdomain>.workers.dev, with no preview URLs.
+  "workers_dev": true,
+  "preview_urls": false,
   "durable_objects": {
     "bindings": [{ "name": "ROOMS", "class_name": "RoomObject" }],
   },
   // The Free plan needs SQLite-backed Durable Objects.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomObject"] }],
   "vars": {
-    // Comma-separated origins the page may connect from. Anything else gets 403.
-    "ALLOWED_ORIGINS": "http://localhost:5173",
+    // Comma-separated origins the page may connect from. Anything else gets 403. Only the live
+    // site here; `.dev.vars` swaps in http://localhost:5173 under `wrangler dev`.
+    "ALLOWED_ORIGINS": "https://games.paulatkins.com.au",
   },
   "dev": {
     "port": 8787,

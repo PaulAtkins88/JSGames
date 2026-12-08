@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Rubble Rumble in the catalogue: a falling-block battle for 2 to 6 players, with online rooms you
+  join by code.
 - Catalogue links to Pro Court Squash 3D, Neon Doom Pit and Paperclips, which open in a new tab.
 - Tag filters (Arcade, Puzzle, 3D, Multiplayer, Idle) on the catalogue.
 - Snake: WASD keys, swipe controls on phones and turning corner sprites.

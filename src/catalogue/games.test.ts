@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterGames, GAMES, gameHref } from './games';
+import { catalogue, filterGames, GAMES, gameHref } from './games';
 
 describe('catalogue', () => {
   it('has unique game ids', () => {
@@ -11,7 +11,7 @@ describe('catalogue', () => {
     for (const game of GAMES) {
       const href = gameHref(game);
       if (game.kind === 'external') expect(href).toMatch(/^https:\/\//);
-      else expect(href).toMatch(/^[a-z_]+\/index\.html$/);
+      else expect(href).toMatch(/^[a-z_-]+\/index\.html$/);
     }
   });
 
@@ -23,5 +23,12 @@ describe('catalogue', () => {
     const multiplayer = filterGames(GAMES, 'multiplayer');
     expect(multiplayer.length).toBeGreaterThan(0);
     expect(multiplayer.every((game) => game.tags.includes('multiplayer'))).toBe(true);
+  });
+
+  it('lists Rubble Rumble, tagged multiplayer, only when its room server is live', () => {
+    const rubble = (live: boolean) => catalogue(live).find((game) => game.id === 'rubble-rumble');
+    expect(rubble(false)).toBeUndefined();
+    expect(rubble(true)?.tags).toContain('multiplayer');
+    expect(catalogue(true).length).toBe(catalogue(false).length + 1);
   });
 });
