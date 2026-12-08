@@ -1,0 +1,106 @@
+@import '../src/shared/arcade.css';
+
+/* Rubble Rumble layout: the board with the touch pad under it, and the readouts beside it. */
+.rubble {
+  max-width: 640px;
+}
+
+.rubble__cabinet {
+  --accent: var(--pink);
+  display: grid;
+  grid-template-columns: auto minmax(104px, 200px);
+  justify-content: center;
+  align-items: start;
+  gap: clamp(10px, 3vw, 20px);
+  padding: clamp(12px, 3vw, 20px);
+}
+
+.rubble__play {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rubble__screen {
+  align-self: start;
+  padding: clamp(8px, 2vw, 12px);
+}
+
+/* The board keeps its 1:2 shape and shrinks to fit a narrow or a short window. */
+#board {
+  display: block;
+  width: auto;
+  height: min(600px, calc(100dvh - 250px));
+  min-height: 240px;
+  max-width: calc(100vw - 196px);
+  aspect-ratio: 1 / 2;
+  border-radius: 6px;
+  touch-action: none;
+}
+
+.rubble__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rubble__panel .led__value {
+  font-size: clamp(0.7rem, 3.2vw, 1rem);
+}
+
+.rubble__panel .btn {
+  padding-inline: 8px;
+}
+
+/* Knocked out: dims the board and offers another go. Shown by removing the hidden attribute. */
+.rubble__overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: rgb(7 4 26 / 0.78);
+  border-radius: 16px;
+}
+
+.rubble__overlay[hidden] {
+  display: none;
+}
+
+.rubble__overlay h2 {
+  margin: 0;
+  font: 400 clamp(0.8rem, 4vw, 1.1rem) / 1.5 var(--pixel);
+  color: var(--yellow);
+}
+
+/* The heading takes focus only so the next Tab reaches Play again; it is not a control. */
+.rubble__overlay h2:focus {
+  outline: none;
+}
+
+/* Touch pad: real buttons, shown on touch screens and narrow windows only. */
+.rubble__pad {
+  display: none;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  touch-action: manipulation;
+}
+
+.rubble__key {
+  min-height: 52px;
+  padding: 0;
+  font-size: 1.25rem;
+}
+
+@media (pointer: coarse), (max-width: 700px) {
+  .rubble__pad {
+    display: grid;
+  }
+
+  #board {
+    height: min(600px, calc(100dvh - 330px));
+  }
+}
