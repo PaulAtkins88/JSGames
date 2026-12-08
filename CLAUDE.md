@@ -66,6 +66,18 @@ npm run verify       # format:check + typecheck + test + build: run before every
   `npx ampx sandbox` (your own AWS credentials, your own table) and put its URL in `.env.local`.
 - **Trap: `amplify/` needs `esbuild` and `tsx`.** Amplify bundles the Lambda with the local
   `esbuild`; without it CDK falls back to Docker, which the Amplify build does not have.
+- **AWS set-up the build depends on** (Amplify app `dczjfe6djnjz9`, account `476906160450`,
+  `ap-southeast-2`; none of it lives in this repo, so check it first when a deploy breaks):
+  - Build image **Amazon Linux 2023**. Amazon Linux 2 cannot run Node 24 (`GLIBC_2.27 not found`).
+  - The repo is connected through the **Amplify GitHub App**. Pushes from an old OAuth webhook are
+    refused, so no build starts.
+  - Service role **`amplify-jsgames-backend`**: trusts `amplify.amazonaws.com`, has only
+    `AmplifyBackendDeployFullAccess`. The IAM console's "Amplify - Backend Deployment" use case
+    attaches the broader `AdministratorAccess-Amplify`, so build this role with a custom trust policy.
+  - The region is **CDK-bootstrapped** (stack `CDKToolkit`). A new region needs
+    `npx aws-cdk@latest bootstrap aws://<account>/<region>` first, or `ampx pipeline-deploy` fails
+    with `BootstrapNotDetectedError`.
+  - A monthly cost budget with email alerts is the alarm for spam on the function URL.
 
 ## Key Conventions
 
