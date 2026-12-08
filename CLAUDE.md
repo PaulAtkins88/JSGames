@@ -54,7 +54,10 @@ npm run verify       # format:check + typecheck + test + build: run before every
   `rolldownOptions.input` in [`vite.config.ts`](vite.config.ts), and an entry in `GAMES`. Without
   the Vite entry, `npm run dev` serves the page but the production build leaves it out.
 - **`public/tetris_react/` is a frozen prebuilt bundle.** Its source is not in this repo. Vite
-  copies it to `dist/` untouched; Prettier ignores it. Do not edit it.
+  copies it to `dist/` untouched; Prettier ignores it. Do not edit it, with one exception: the
+  hand-written "Back to the arcade" link in `index.html`, with its font links and a `<style>` block that
+  follows `.pill` from `arcade.css` ([ADR 0001](docs/adr/0001-vite-typescript-multi-page.md)). Never
+  touch `assets/`.
 - **Tetris high scores** ([ADR 0002](docs/adr/0002-tetris-high-score-store.md)).
   [`tetris/src/datastore.ts`](tetris/src/datastore.ts) calls the `high-scores` Lambda function URL:
   `GET` returns the top 20, `POST {name, score}` submits one score. The Lambda
