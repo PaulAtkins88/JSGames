@@ -49,7 +49,10 @@ const scoreLabel = byId('score', HTMLElement);
 const bestScoreLabel = byId('bestScore', HTMLElement);
 const gameOverOverlay = byId('gameOverOverlay', HTMLElement);
 const gameOverScreen = byId('gameOverScreen', HTMLElement);
-const highScoresModal = byId('highScoresModal', HTMLElement);
+const startButton = byId('startButton', HTMLButtonElement);
+const restartButton = byId('restartButton', HTMLButtonElement);
+const highScoresButton = byId('highScoresButton', HTMLButtonElement);
+const highScoresModal = byId('highScoresModal', HTMLDialogElement);
 const highScoresTable = byId('highScoresTable', HTMLTableElement);
 const musicButton = byId('musicButton', HTMLButtonElement);
 const themeSong = byId('theme-song', HTMLAudioElement);
@@ -68,6 +71,8 @@ let accumulatedTime = 0;
 let lastTime = 0;
 let frameId: number | null = null;
 let musicEnabled = true;
+/** True while the high scores dialog holds a game it paused, so closing the dialog resumes it. */
+let pausedForHighScores = false;
 // #endregion
 
 // #region helpers
@@ -110,6 +115,12 @@ function setGameOverVisible(visible: boolean): void {
   const display = visible ? 'block' : 'none';
   gameOverOverlay.style.display = display;
   gameOverScreen.style.display = display;
+}
+
+/** One start control: Start before the first game, Restart after; hidden at game over, where the board offers Restart. */
+function syncStartButton(): void {
+  startButton.textContent = phase === 'idle' ? 'Start' : 'Restart';
+  startButton.hidden = phase === 'over';
 }
 
 function raiseBestScore(): void {
@@ -178,6 +189,8 @@ function step(): void {
 async function endGame(): Promise<void> {
   phase = 'over';
   setGameOverVisible(true);
+  syncStartButton();
+  restartButton.focus();
   raiseBestScore();
   showScores();
 
@@ -202,6 +215,7 @@ function startNewGame(): void {
   spawnPiece();
   accumulatedTime = 0;
   phase = 'running';
+  syncStartButton();
   showScores();
   startMusic();
   startLoop();
@@ -312,13 +326,31 @@ async function showHighScores(): Promise<void> {
     row.insertCell(0).textContent = player;
     row.insertCell(1).textContent = String(playerScore);
   }
-  highScoresModal.style.display = 'block';
+  // A second click can land while the table loads, so only open it once.
+  if (highScoresModal.open) {
+    return;
+  }
+  // The board cannot be steered behind the dialog, so hold the game until it closes.
+  pausedForHighScores = phase === 'running';
+  if (pausedForHighScores) {
+    togglePause();
+  }
+  highScoresModal.showModal();
+}
+
+function onHighScoresClosed(): void {
+  if (pausedForHighScores && phase === 'paused') {
+    togglePause();
+  }
+  pausedForHighScores = false;
+  highScoresButton.focus();
 }
 // #endregion
 
 // #region input
 window.addEventListener('keydown', (event) => {
-  if (phase !== 'running') {
+  // Keys pressed in the high scores dialog belong to the dialog, not the board behind it.
+  if (phase !== 'running' || highScoresModal.open) {
     return;
   }
   switch (event.key) {
@@ -385,12 +417,22 @@ function onClick(id: string, handler: () => void): void {
 
 onClick('startButton', startNewGame);
 onClick('restartButton', startNewGame);
-onClick('resetButton', startNewGame);
 onClick('pauseButton', togglePause);
-onClick('highScoresButton', () => void showHighScores());
-onClick('closeModalButton', () => {
-  highScoresModal.style.display = 'none';
+// Not onClick: focus goes into the dialog, then back to this button when it closes.
+highScoresButton.addEventListener('click', () => void showHighScores());
+// The native dialog closes on Escape and on its Close button (a method="dialog" form); add a click on the backdrop.
+// The dialog has no padding, so a press and release both on the dialog itself landed outside the cabinet. Checking the
+// press too stops a drag that starts inside (selecting a name) and ends outside from closing it.
+let pressedOnBackdrop = false;
+highScoresModal.addEventListener('pointerdown', (event) => {
+  pressedOnBackdrop = event.target === highScoresModal;
 });
+highScoresModal.addEventListener('click', (event) => {
+  if (pressedOnBackdrop && event.target === highScoresModal) {
+    highScoresModal.close();
+  }
+});
+highScoresModal.addEventListener('close', onHighScoresClosed);
 // Not onClick: the toggle keeps focus, so a keyboard player can switch it again or tab onwards.
 musicButton.addEventListener('click', () => setMusicEnabled(!musicEnabled));
 // #endregion
