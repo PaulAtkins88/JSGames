@@ -59,6 +59,54 @@ direction, queued turns, food, score and status.
 **Queued turn**: a direction change waiting for the next tick (at most `MAX_QUEUED_TURNS`), so two
 quick presses cannot reverse the snake into itself.
 
+## Rubble Rumble language
+
+Rubble Rumble is the online falling-block battle game for 2 to 6 players (ADR 0003, and the design
+in `docs/research/rubble-rumble.md`).
+
+**Room**: a group of 2 to 6 players who joined with the same join code and play rounds together.
+_Avoid_: lobby (the lobby is the room's screen between rounds), game, session
+
+**Host**: the player in a room who changes its settings and starts each round.
+_Avoid_: owner, admin, moderator
+
+**Seat**: a player's place in a room, numbered 1 to 6. A seat keeps its tally across rounds and
+through a short disconnect.
+_Avoid_: slot, player number
+
+**Round**: one game in a room, from the countdown until one player is left standing.
+_Avoid_: match, game
+
+**Knocked out**: out of the current round, because the stack reached the top or the player did not
+come back in time after a disconnect.
+_Avoid_: dead, lost, topped out
+
+**Tally**: the count of round wins for each player in a room.
+_Avoid_: score, leaderboard, win list
+
+**Aim**: the one opponent a player is attacking right now. Every player always has an aim while
+they are in the round.
+_Avoid_: target (a target is whoever a single charge is fired at, which may be yourself)
+
+**Rubble**: grey blocks pushed up from the bottom of a board by an attack, a row at a time, each
+row with one gap.
+_Avoid_: garbage, junk lines
+
+**Incoming**: the attacks waiting to land on a player. They land right after that player's next
+lock, never while a tetromino is falling.
+_Avoid_: pending, queue (in prose)
+
+**Cancel**: a line-clear attack removing rows from the attacker's own incoming before anything is
+sent to their aim.
+_Avoid_: block, counter, offset
+
+**Charge**: a special power carried by one block in a player's stack, and banked when that block's
+row is cleared. There are eight kinds: Rubble, Spike, Tilt, Leech, Echo, Sweep, Settle and Shield.
+_Avoid_: special, power-up, item
+
+**Bank**: the charges a player holds, ready to fire.
+_Avoid_: inventory
+
 ## Versioning (trunk-based)
 
 Work off `main`; Conventional Commits + Keep a Changelog; bump the `package.json` version and tag
