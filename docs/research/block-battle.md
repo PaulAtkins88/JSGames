@@ -1,0 +1,628 @@
+# Research: an online falling-block battle game
+
+- **Date:** 08/12/2026
+- **Status:** research only, no game code yet. The hosting and network decision is
+  [ADR 0003](../adr/0003-block-battle-hosting-and-network-model.md) (Proposed).
+- **Working title:** _Block Battle_. This is a placeholder. The game needs its own name before it
+  ships (see [Naming](#naming)).
+
+Paul wants an online multiplayer game for Paul's Arcade in the spirit of TetriNET, which he played
+with uni friends in the early 2000s: each player has their own board, and special blocks let you
+attack the others or save yourself. This document records how TetriNET worked, sketches an
+**original** game in the same genre for the browser, compares hosts for its server, and splits the
+build into slices that can become GitHub issues.
+
+We study TetriNET only to learn the mechanics and what made it fun. The new game has its own name,
+look, special-block set and rules. It does not reuse TetriNET's name, art, block letters or exact
+rules, and it does not use "Tetris" or "Tetri-" in any name.
+
+## Contents
+
+1. [How TetriNET worked](#1-how-tetrinet-worked)
+2. [Design for the browser](#2-design-for-the-browser)
+3. [Hosting options](#3-hosting-options)
+4. [Build plan](#4-build-plan)
+5. [Sources](#sources)
+
+## Summary
+
+- TetriNET (St0rmCat, 1997) was 2 to 6 players, each on a 12 by 22 board. Clearing lines put
+  lettered special blocks on your own board; clearing those collected them; you fired them at a
+  player by pressing that player's number. Last player or team standing won.
+- Its network model trusted the clients. Each client ran its own board and sent the whole field (or
+  a diff) to a server that mostly relayed. Later servers added checks, but none ran the boards, and
+  cheating was never fully fixed.
+- **Proposed model:** _server-checked placements_. The browser plays its own falling piece with no
+  lag. Each time a piece locks, it sends where the piece landed. The server checks the placement
+  against its own copy of the board with the same pure rules, then works out line clears, specials
+  and attacks itself. About one message a second per player, not 20 to 60.
+- **Proposed host:** Cloudflare Durable Objects, one object per room. About A$0 a month at hobby
+  traffic, no one-minute wake, and rooms run near Australia. Runner-up: AWS API Gateway WebSocket
+  in the existing Amplify backend (about A$3 a month, one vendor, but harder room logic).
+- **Build:** ten tracer-bullet slices, from shared pure rules and a solo board to a deployed
+  two-player room, then attacks, specials, reconnects and polish.
+
+## 1. How TetriNET worked
+
+### History
+
+- Written by Heiko Niemann (St0rmCat) in 1997 for Windows. It was renamed in beta .84 "because of
+  copyrights" [1]. A Tetris Company cease and desist shut down the sequel, TetriNET2, in late 2007;
+  it came back in 2010 [2].
+- In the original Windows game, one player's client could act as the server ("Server Play") [1].
+  Dedicated servers followed: the Linux `tetrinet` server by Andrew Church [13], `tetrinetx` [17]
+  [18] and the Java server Jetrix [14] [16].
+
+### Rules
+
+- **Board:** 12 wide by 22 high (`FIELD_WIDTH 12`, `FIELD_HEIGHT 22`) [12] [4]. One next piece is
+  shown. No hold piece. Hard drop is allowed [20].
+- **Players:** up to 6 [1] [2]. Practice play on your own is allowed [1].
+- **Moderator:** the lowest-numbered connected player. Only they can start, stop and pause [1] [6].
+- **Teams:** a free-text team name. Teammates are spared classic-mode lines. A team win is recorded
+  on the winlist [1] [10].
+- **Win:** last player or team standing. Your stack reaching the top is a loss [1] [9]. Winlist
+  points: winner 3, last to lose 2, second-last to lose 1 [1].
+
+### Special blocks
+
+- **Earning them:** the server sets "lines per special" and "specials added". Each time you clear
+  that many lines, that many special blocks replace random blocks already on your own board [7]
+  [10]. Clear a line that holds specials and they go into your inventory, up to a server-set
+  capacity; extras are lost [1] [7]. Lines cleared by a special earn nothing [3].
+- **Using them:** only the front of the inventory can be used, and the order is fixed. Press a
+  player's number (1 to 6) to fire at them, or your own number for helpful blocks. One key discards
+  the front special [1] [10].
+- **The set:** nine specials, each drawn as a lettered sphere [1] [3] [13]. Six attack: add a junk
+  line, remove random blocks, swap fields with the target, turn the target's specials into normal
+  blocks, shake each row sideways, and "bombs" that blow apart the blocks around them. Three defend:
+  clear the bottom line, empty the whole field, and drop blocks down to fill gaps [1].
+  Implementations disagreed on details such as the number of holes in a junk line and how many
+  blocks a random clear removes [10].
+- **Classic mode:** clearing 2, 3 or 4 lines at once adds 1, 2 or 4 lines to every opponent. A
+  single line sends nothing [1] [6] [10].
+- **Server settings** sent at the start of each game: starting height, starting level, lines per
+  level, level increment, lines per special, specials added, special capacity, block frequencies,
+  special frequencies, average levels and classic mode [7] [9]. Variants included "pure" (no
+  specials), a timed "add a line to everyone every N seconds" mode, and first-to-seven-tetrises [1]
+  [2].
+
+### Networking
+
+- **Transport:** TCP, port 31457 for players and 31458 for spectators [9] [18] [16]. Plain-text,
+  space-separated messages, each ended by the byte `0xFF` [11].
+- **Login:** the client sends its nickname and version, scrambled with a hash of the server's IP
+  address. The Linux server's own source calls this "meaningless encryption" and brute-forces every
+  hash because NAT breaks the scheme [8] [9].
+- **Main messages** [5] [6] [9]:
+
+  | Message                       | Meaning                                     |
+  | ----------------------------- | ------------------------------------------- |
+  | `playernum n`                 | your slot, 1 to 6                           |
+  | `playerjoin` / `playerleave`  | someone joined or left                      |
+  | `team n name`                 | team set or changed                         |
+  | `pline` / `gmsg`              | lobby chat and in-game chat                 |
+  | `startgame`, `newgame`        | moderator starts the game; the rules string |
+  | `pause`, `endgame`            | game state                                  |
+  | `f n field`                   | player _n_'s field changed (full or diff)   |
+  | `sb target type sender`       | a special was used; target 0 means everyone |
+  | `lvl n level`                 | a player's level changed                    |
+  | `playerlost n`, `playerwon n` | a loss, and the winner                      |
+  | `noconnecting reason`         | connection refused                          |
+
+- **Field updates:** a full update is a 264-character string (one character per cell). A diff
+  update lists only changed cells and is sent when fewer than half the cells changed. Diffs were
+  added in beta .81 to cut lag [1] [4] [10].
+- **Who simulated what:** each client ran its own board, piece randomness, line clears and levels,
+  applied incoming specials to itself, and then sent its new field [10]. The server relayed, and
+  only checked that a message's player number matched the sender's slot, that the target was
+  alive, that start and pause came from the moderator, and that frequencies added to 100. It did
+  decide the winner from `playerlost` messages [9].
+- **Shared piece sequence:** a 2003 protocol extension (TetriNET 1.14, from Jetrix) added a seed to
+  `newgame` so that every client drew the same pieces [14].
+
+### Cheating
+
+Because each client reported its own board, a modified client could send any field or any special.
+St0rmCat restricted the swap special and "secured" the login to fight cheating [1]. The `tetrinetx`
+author called the protocol holes "nearly impossible to fix" without a new client [19]. Later servers
+added defences around the edges: a cheat detector that analyses piece drops, checks on level
+updates and classic-mode values, corrupt-field blocking, flood control and buffer-overflow fixes
+(`tetrinetx`) [17]; forged-message detection, piece-drop rate control and anti-flood (Jetrix) [15].
+**None of them ran the boards on the server** [9] [15] [17].
+
+### What made it fun
+
+- **Six in a lobby, with chat.** Free-for-all or teams such as 3 against 2, plus a moderator and
+  kick and ban [1].
+- **Specials make it a social game, not a race.** You choose whether to hit the leader, save
+  yourself or help a teammate [1] [20]. Inventory became a resource you managed and timed.
+- **Big swings.** A well-timed field swap could hand a nearly dead board to the leader. Comebacks
+  kept every player in the game until the end.
+- **Readable at a glance.** Everyone's board was on screen, so you could see who was in trouble and
+  who to target.
+- Reviewers at the time rated the network game well above single-player block games [2].
+
+### Successors
+
+TetriNET2 added a hold piece, a ghost piece, more specials and a master server [2]. TetriFast
+removed the delay before the next piece [2] [14]. Blocktrix is an alternative client with its own
+modes [2] [21]. Open-source servers (`tetrinetx`, Jetrix) and clients (`gtetrinet`, the Linux
+console client) exist [13] [14] [26]. We found no maintained browser version with a WebSocket
+server.
+
+## 2. Design for the browser
+
+An original game: its own name, its own look in the arcade style (`src/shared/arcade.css`), its own
+special set and its own attack rules.
+
+### Game rules (first cut)
+
+- **Board:** 10 wide by 20 high, the same as this repo's Tetris, so the existing shapes and rotation
+  carry over. All players share one piece sequence, a seeded 7-bag (each of the seven tetrominoes
+  once per bag, in a shuffled order). The server picks the seed for each round.
+- **Rooms:** 2 to 6 players. The player who creates the room is the **host**: they change settings
+  and start the round. If the host leaves, the next player takes over.
+- **Aim:** each player has one opponent **aimed** (Tab or tap a mini board). Line-clear attacks and
+  specials go to the aimed opponent unless the player picks another.
+- **Line-clear attacks:** clearing 2, 3 or 4 lines at once sends 1, 2 or 3 **rubble** rows (grey
+  rows with one gap) to the aimed opponent. A single line sends nothing.
+- **Charges (our specials):** after each line clear, there is a chance that a block already in your
+  stack becomes **charged** with a random special. Clear a row that holds a charge and it goes into
+  your **bank** (up to 5; extras are lost). Use the front charge on the aimed opponent (`E`), on
+  yourself (`Q`), or cycle the bank (`R`).
+- **The charge set** (original names, icons and colours, no letters). Every effect is a pure
+  change to a board or bank, so the server can apply and enforce all of them:
+
+  | Charge | Kind    | Effect                                                  |
+  | ------ | ------- | ------------------------------------------------------- |
+  | Rubble | attack  | one rubble row on the target                            |
+  | Spike  | attack  | a 3-high rubble column in a random column of the target |
+  | Tilt   | attack  | shift the target's whole stack one column left or right |
+  | Leech  | tactic  | steal the front charge from the target's bank           |
+  | Echo   | tactic  | your next line-clear attack sends double                |
+  | Sweep  | defence | clear your bottom 2 rows                                |
+  | Settle | defence | blocks fall straight down to fill the gaps under them   |
+  | Shield | defence | cancel the next attack that would land on you           |
+
+  Effects that only change what a player sees (hiding the board, swapping controls) are left out on
+  purpose: the server cannot enforce them, and a modified client could ignore them.
+
+- **When attacks land:** an attack waits in the target's **incoming** queue and lands right after
+  the target's next piece locks, before the next piece appears. The incoming queue is drawn as a
+  meter beside the board so the target sees it coming. This differs from TetriNET (where specials
+  hit at once) and removes every race between a falling piece and an attack.
+- **Speed:** gravity speeds up with lines cleared, using the `dropIntervalMs` idea from
+  `tetris/src/scoring.ts`.
+- **Win:** last player standing wins the round. A match is first to _N_ round wins (a room
+  setting, default 3). Teams and spectators come later.
+
+### Authority: who is trusted with what
+
+| Model                                         | How it works                                                                                                                     | Cheating                                                                                     | Server load and latency                                                                  |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| A. Trust the client (TetriNET)                | Client runs everything and sends its board; server relays                                                                        | Easy: send any board or any special                                                          | Tiny                                                                                     |
+| B. Server simulates everything (squash style) | Client sends inputs at 20 to 60 Hz; server runs gravity in a tick loop and sends snapshots; client predicts and corrects         | Only inputs are trusted                                                                      | A process with a tick loop; gravity and lock timing feel the network round trip          |
+| **C. Server-checked placements (proposed)**   | Client plays its own falling piece and sends each **lock**; server replays it on its own copy of the board with the shared rules | Server owns every board, clear, charge, bank and attack. Client only chooses where pieces go | About one message a second per player; no tick loop; latency only delays what others see |
+
+What the server checks on each lock, using the shared pure rules:
+
+1. It is this player's next piece in the seeded sequence (`pieceIndex` matches).
+2. The rotation and position fit the board, and the piece rests (it cannot move down).
+3. The position is **reachable** from the spawn point with legal moves (a breadth-first search over
+   row, column and rotation: at most 10 × 20 × 4 = 800 states, which is trivial).
+4. The timing is plausible: not sooner than a floor per piece (stops instant bots) and not later
+   than the gravity deadline plus a grace period. If the deadline passes with no lock, the server
+   hard-drops the piece where it spawned and tells the client.
+
+Then the server clears lines, banks charges, places new charges (it picks the random cells), queues
+attacks for the target, applies the player's own incoming queue, and replies. Because the server
+sends every random choice (the seed, the charge cells, the rubble gap columns), the client applies
+the same pure functions and stays in step without a second random generator. If the client's board
+ever disagrees, the server's `lockRejected` carries the true board and the client snaps to it.
+
+What is left to cheat: a bot that plays perfect placements. The per-piece time floor limits it.
+That is enough for a game among friends.
+
+### Message protocol
+
+JSON over one WebSocket per player, checked at the server with zod schemas (as the squash game does
+in `packages/core/src/network/protocolSchema.ts` [S]). Every first message carries
+`protocolVersion`, and the shapes of `createRoom`, `joinRoom`, `rejoinRoom` and `error` never
+change, so an old client always gets a clean `protocolMismatch` (a squash rule [S]).
+
+```ts
+export const PROTOCOL_VERSION = 1;
+
+export type Seat = 1 | 2 | 3 | 4 | 5 | 6;
+export type Rotation = 0 | 1 | 2 | 3;
+export type ChargeKind = 'rubble' | 'spike' | 'tilt' | 'leech' | 'echo' | 'sweep' | 'settle' | 'shield';
+export type RoomPhase = 'lobby' | 'countdown' | 'playing' | 'roundOver';
+
+/** A board as rows of cell codes: '.' empty, 'I'..'Z' a piece, 'x' rubble, 'a'..'h' a charge. */
+export type BoardRows = readonly string[];
+
+export interface RoomSettings {
+  readonly roundsToWin: number;
+  readonly chargesOn: boolean;
+}
+
+export interface PlayerSummary {
+  readonly seat: Seat;
+  readonly name: string;
+  readonly ready: boolean;
+  readonly connected: boolean;
+  readonly roundWins: number;
+}
+
+/** One change the server made to a board, with every random choice already made. */
+export type BoardEffect =
+  | { readonly kind: 'rubbleRows'; readonly gapColumns: readonly number[] }
+  | { readonly kind: 'spike'; readonly column: number }
+  | { readonly kind: 'tilt'; readonly direction: -1 | 1 }
+  | { readonly kind: 'clearBottomRows'; readonly count: number }
+  | { readonly kind: 'settle' }
+  | { readonly kind: 'chargesPlaced'; readonly cells: readonly { row: number; col: number; charge: ChargeKind }[] };
+
+export type ClientMessage =
+  | { readonly type: 'createRoom'; readonly protocolVersion: number; readonly playerName: string }
+  | {
+      readonly type: 'joinRoom';
+      readonly protocolVersion: number;
+      readonly playerName: string;
+      readonly roomCode: string;
+    }
+  | { readonly type: 'rejoinRoom'; readonly protocolVersion: number; readonly reconnectToken: string }
+  | { readonly type: 'setReady'; readonly ready: boolean }
+  | { readonly type: 'updateSettings'; readonly settings: RoomSettings } // host only
+  | { readonly type: 'startRound' } // host only
+  | {
+      readonly type: 'lock';
+      readonly pieceIndex: number;
+      readonly rotation: Rotation;
+      readonly row: number;
+      readonly col: number;
+    }
+  | { readonly type: 'aim'; readonly target: Seat }
+  | { readonly type: 'useCharge'; readonly target: Seat } // own seat for defence
+  | { readonly type: 'cycleBank' }
+  | { readonly type: 'chat'; readonly text: string }
+  | { readonly type: 'ping'; readonly sentAt: number }
+  | { readonly type: 'leave' };
+
+export type ServerMessage =
+  | { readonly type: 'welcome'; readonly roomCode: string; readonly seat: Seat; readonly reconnectToken: string }
+  | {
+      readonly type: 'roomState';
+      readonly phase: RoomPhase;
+      readonly hostSeat: Seat;
+      readonly settings: RoomSettings;
+      readonly players: readonly PlayerSummary[];
+    }
+  | { readonly type: 'roundStarting'; readonly seed: number; readonly startsAt: number }
+  | {
+      readonly type: 'lockAccepted';
+      readonly pieceIndex: number;
+      readonly linesCleared: number;
+      readonly bank: readonly ChargeKind[];
+      readonly effects: readonly BoardEffect[]; // charges placed, then incoming attacks, in order
+    }
+  | {
+      readonly type: 'lockRejected';
+      readonly pieceIndex: number;
+      readonly board: BoardRows;
+      readonly bank: readonly ChargeKind[];
+    }
+  | { readonly type: 'boardChanged'; readonly seat: Seat; readonly board: BoardRows } // opponents' mini boards
+  | { readonly type: 'incoming'; readonly seat: Seat; readonly pendingRows: number } // the incoming meter
+  | { readonly type: 'chargeUsed'; readonly from: Seat; readonly to: Seat; readonly charge: ChargeKind }
+  | { readonly type: 'playerOut'; readonly seat: Seat; readonly place: number }
+  | { readonly type: 'roundOver'; readonly winner: Seat; readonly standings: readonly Seat[] }
+  | { readonly type: 'matchOver'; readonly winner: Seat }
+  | { readonly type: 'playerLeft'; readonly seat: Seat; readonly graceMs: number }
+  | { readonly type: 'chat'; readonly from: Seat; readonly text: string }
+  | { readonly type: 'pong'; readonly sentAt: number }
+  | { readonly type: 'error'; readonly code: ErrorCode };
+
+export type ErrorCode =
+  | 'invalidMessage'
+  | 'protocolMismatch'
+  | 'roomNotFound'
+  | 'roomFull'
+  | 'notHost'
+  | 'notInRoom'
+  | 'rateLimited'
+  | 'serverFull';
+```
+
+Sizes: a board is 20 strings of 10 characters, about 250 bytes as JSON, so a `boardChanged` to
+five opponents is about 1.3 KB a lock. Far below any frame limit on the hosts below.
+
+### Rooms and join codes
+
+Copy the squash game's rules [S]:
+
+- A 4-character code from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no 0, O, 1 or I), drawn with a
+  crypto random source, redrawn on a collision. A join link is `/block-battle/?room=CODE`.
+- `welcome` gives a 128-bit reconnect token. A dropped player has a grace period (30 seconds in a
+  round, 2 minutes in the lobby) to `rejoinRoom`; after that they are out of the round.
+- Limits: message size and rate per connection, failed joins per IP (so codes cannot be guessed),
+  connections per IP, an origin check that fails closed, and a protocol-level heartbeat
+  (`WebSocketTransport.ts`, `FailedJoinsPerIp.ts`, `ConnectionsPerIp.ts`, `originCheck.ts`,
+  `heartbeat.ts` in the squash server [S]).
+- Pure room rules that return outcome data, with a thin adapter that does the I/O (the squash
+  `RoomLifecycle` / `Room` / `RoomManager` split [S]). Randomness and time are injected so tests
+  are deterministic.
+
+### Sharing the rules between browser and server
+
+Today `tetris/src/grid.ts`, `tetrominoes.ts` and `scoring.ts` are pure and tested, but they cannot be
+shared as they are:
+
+- `Cell` is `TetrominoName | null`. The battle board also holds rubble and charges.
+- `GRID_WIDTH` and `GRID_HEIGHT` are constants inside `canMoveTo` and `createGrid`.
+- The falling piece (`ActivePiece`, spawn, move, rotate, hard drop) lives in `tetris/src/main.ts`,
+  not in a pure module.
+
+Proposed layout:
+
+```text
+src/shared/blocks/            pure, no DOM, no runtime APIs: imported by Tetris, Block Battle and the server
+  grid.ts                     Grid<C> generic over the cell type; size read from the grid
+  tetrominoes.ts              shapes and rotate (moved from tetris/src)
+  piece.ts                    ActivePiece, spawn, move, rotate, hardDrop (moved out of tetris main.ts)
+block-battle/                 the game page (one more Vite entry)
+  index.html, styles.css
+  src/main.ts                 the shell: canvas, input, audio, socket
+  src/rules/                  pure battle rules: bag.ts, cells.ts, placement.ts (checks + reachability),
+                              charges.ts, attacks.ts, round.ts
+  src/protocol/               messages.ts (the union above) and schema.ts (zod)
+server/block-battle/          the room server, a thin adapter over block-battle/src/rules
+  wrangler.jsonc, src/worker.ts, src/RoomObject.ts, src/room/ (pure room rules and tests)
+```
+
+- `Grid<C>` is a real second consumer of the grid code, so extracting it now follows "extract when
+  a second consumer appears". `canMoveTo` treats any non-null cell as solid, so it works for both
+  cell types.
+- Tetris moves onto `src/shared/blocks/` in its own later slice, after PR #13 (Tetris UI) merges,
+  so the two changes do not collide.
+- The server bundles the same TypeScript source with its own bundler, so there is no package to
+  publish and no workspace to set up (the squash game uses a workspace package; this repo has one
+  `package.json`, and a folder import is enough).
+- New dev dependencies: `zod` (shared schemas), `wrangler` and the Workers types (server only).
+
+## 3. Hosting options
+
+### Load
+
+The proposed model sends little. Estimate for **200 rounds a month**, 4 players on average, 5
+minutes a round, a lock every 1.5 seconds:
+
+- Client to server: about 220 messages per player per round (locks, charges, pings), so about
+  **180,000 a month**.
+- Server to client: each lock goes to every player as a `lockAccepted` or `boardChanged`, so about
+  **800,000 a month**.
+- Total: about **1 million messages** and about 6,000 connection minutes a month.
+
+For comparison, a squash-style model at 20 messages a second per player would be 10 to 19 million
+messages a month [H]. That is what makes per-message pricing (AWS) expensive, and the proposed
+model avoids it.
+
+Prices are in AUD at **A$1.524 per US$1** (RBA, 08/12/2026: 0.6561 USD per AUD) [H1].
+
+### Comparison
+
+| Option                                   | Monthly cost at our load                                 | Cold start                           | Nearest region                                | Ops effort and fit                                                                                      |
+| ---------------------------------------- | -------------------------------------------------------- | ------------------------------------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| **Cloudflare Durable Objects (Free)**    | **A$0**. Paid plan A$7.62 if ever needed                 | Not published; isolates, sub-second  | Created near the first player; Melbourne seen | Low. One object per room. New vendor and a second deploy, outside Amplify                               |
+| AWS API Gateway WebSocket + Lambda + DDB | About **A$3** (US$1.30 messages, about US$0.50 DynamoDB) | Lambda, well under a second          | Sydney                                        | Medium to high. Fits the Amplify backend, but room logic must live in DynamoDB with races and no timers |
+| Render Free (as squash)                  | A$0, but **shares 750 hours** with the squash server     | **About 1 minute** after 15 min idle | Singapore, about 100 ms                       | Low. Copy the squash server nearly as is. Restarts drop rooms                                           |
+| Render 512 MB paid                       | A$10.67                                                  | None                                 | Singapore                                     | Low                                                                                                     |
+| Fly.io shared-cpu-1x 256 MB              | A$0 to A$4.24 (inside the A$7.62 allowance)              | About 2 seconds from stopped         | **Sydney**                                    | Medium. Dockerfile, `fly.toml`, a card on file                                                          |
+
+#### Render
+
+- Free web service: sleeps after 15 minutes with no inbound traffic, takes about a minute to wake,
+  750 free instance hours a month per workspace, one instance that may restart at any time [H2].
+- Regions: Oregon, Ohio, Virginia, Frankfurt, Singapore. None in Australia [H3]. Singapore is about
+  90 to 100 ms from Sydney (squash ADR 0001 [S]); that is fine for this game, because only locks
+  and attacks cross the network.
+- 512 MB paid instance: US$7 (A$10.67) a month, no sleep [H4]. WebSockets have no maximum
+  duration; a deploy drops them after a 30-second grace [H5].
+- Patterns to reuse: `render.yaml` with `healthCheckPath: /healthz` and a `buildFilter`, an esbuild
+  bundle to one file, graceful drain on SIGTERM, and a client `ServerWaker` that polls `/healthz`
+  and shows a "server waking" notice [S].
+- **Against:** the squash server already uses the same 750 free hours, and a minute's wait at the
+  start of every evening's first game.
+
+#### AWS API Gateway WebSocket + Lambda + DynamoDB (Amplify Gen 2)
+
+- Sydney prices: US$1.30 per million messages (metered in 32 KB units) and US$0.325 per million
+  connection minutes [H6] [H7]. Lambda: 1 million requests and 400,000 GB-seconds free each month
+  [H8]. DynamoDB on demand in Sydney: US$0.71 per million writes, US$0.1425 per million reads [H9].
+  The 12-month API Gateway free tier is for new accounts only, so account `476906160450` does not
+  get it [H7].
+- Limits: 10-minute idle timeout, 2-hour connection maximum, 32 KB frames, 128 KB messages [H10].
+  None of these hurt this game.
+- Amplify Gen 2 accepts any CDK construct through `backend.createStack()` [H11], and
+  `aws-cdk-lib/aws-apigatewayv2` has a stable `WebSocketApi` with `WebSocketLambdaIntegration`
+  [H12]. So the room server could sit beside the high-scores Lambda and deploy with the site.
+- **Against:**
+  - Lambda keeps no memory between calls. Each message loads the room from DynamoDB, checks it and
+    writes it back. Two players' locks can arrive at once in two Lambdas, so every write needs a
+    version check and a retry.
+  - No timers: the countdown, lock deadlines, reconnect grace and room expiry need lazy checks on
+    the next message, DynamoDB TTL, or EventBridge Scheduler.
+  - Each broadcast is one `PostToConnection` call per player.
+  - Local runs need `npx ampx sandbox` and AWS credentials, or an in-memory stand-in.
+  - Squash's ADR 0001 rejected this stack because it cannot run a 60 Hz loop [S]. The proposed
+    model has no loop, so it is possible here, but it is the most code for the same game.
+
+#### Cloudflare Durable Objects
+
+- A Durable Object is a small single-threaded server with its own memory and storage, addressed by
+  name. One object per room (named by the room code) is the documented pattern [H13].
+- Free plan: 100,000 requests and 13,000 GB-seconds a day, SQLite storage included [H14]. With the
+  WebSocket Hibernation API, the connection counts as one request, **incoming messages are billed at
+  20 to 1**, outgoing messages are free, and a sleeping object is not billed for time [H14] [H15].
+  Our load is about 10,000 billable requests a month. Workers Paid is US$5 (A$7.62) a month if we
+  ever outgrow Free [H16].
+- Location: an object is created near the first request that reaches it. Melbourne has been
+  observed; an Oceania hint exists but is best effort [H17] [H18].
+- Alarms give the object timers (countdown, lock deadline, grace period, room expiry), and the
+  object processes one message at a time, so there are no races.
+- `wrangler dev` runs the Worker and its objects locally with no account. Deploys go through
+  Cloudflare's Git integration or a GitHub Action with an API token.
+- **Against:** a new vendor and account for Paul, a second deploy beside Amplify, and the Workers
+  runtime rather than Node (the squash server's `ws` code does not carry over; its room rules,
+  limits and protocol patterns do).
+
+#### Fly.io
+
+- The smallest machine (shared CPU, 256 MB) in Sydney is about US$2.78 (A$4.24) a month if it runs
+  all the time [H19] [H20]. With auto-stop it costs cents, and starts again in about 2 seconds
+  [H21].
+- The free allowance is US$5 a month, but only with a card on file, and every organisation needs a
+  card [H22].
+- **Against:** we own a Dockerfile and `fly.toml`, a card on file, and a third platform. The Sydney
+  region matters less for this game than for squash.
+
+#### Not worth it
+
+- **Deno Deploy:** shutting down in April 2027 [H23].
+- **Railway Hobby:** US$5 a month; regions near Australia not confirmed [H24].
+- **PartyKit:** a wrapper over Durable Objects, now part of Cloudflare [H25]. Use Durable Objects
+  directly.
+
+### Recommendation
+
+**Cloudflare Durable Objects on the Free plan, one object per room**, with the browser page served
+by Amplify as now. It costs nothing at this traffic, has no one-minute wake, runs near Australia,
+and the one-object-per-room model matches the game exactly: in-memory state, one message at a time,
+and alarms for timers. The cost is a new account and a second deploy, which Paul sets up once.
+
+If Paul would rather keep a single vendor, the runner-up is **AWS API Gateway WebSocket in the
+Amplify backend** (about A$3 a month, Sydney, same deploy), at the price of more room code. Render
+Free is the fastest build, because the squash server can be copied, but the minute-long wake and
+the shared hours make it the weakest player experience.
+
+## 4. Build plan
+
+Tracer-bullet slices: each one is thin, runs end to end and can be demoed. They are written so they
+can become GitHub issues; none are filed. Every slice ends with `npm run verify` green.
+
+1. **Pick the name and accept ADR 0003.** Paul chooses the game's name (see [Naming](#naming)) and
+   the host. Rename _Block Battle_ in these docs and add the terms (round, match, lock, charge,
+   bank, aim, incoming, rubble, host, seat) to `CONTEXT.md`.
+2. **Shared block rules.** Add `src/shared/blocks/`: `Grid<C>` with the size taken from the grid,
+   tetromino shapes and rotation, and a pure falling-piece module. Add the battle rules in
+   `block-battle/src/rules/`: cell union, seeded 7-bag, placement check with reachability, line
+   clears. Tests only; no page, no Tetris changes.
+3. **Solo board page.** `block-battle/index.html` with the arcade top bar and cabinet, keyboard and
+   touch controls, the seeded bag and the shared rules, playable alone. Add it to
+   `rolldownOptions.input` in `vite.config.ts`. Not in `GAMES` yet.
+4. **Room server skeleton, local.** `server/block-battle/` Worker and room object, the protocol
+   union and zod schemas, and `createRoom`, `joinRoom` and `roomState` working under `wrangler dev`.
+   The page gets a lobby: create a room, see the code, join from a second tab, see both names.
+5. **Two players, one round.** `setReady`, `startRound` (host), a shared seed, `lock` checked by the
+   server, `boardChanged` drawn as mini boards, `playerOut` and `roundOver`. Plain vitest tests for
+   the pure room rules; one test with two clients against the local server.
+6. **Deploy the tracer.** Paul creates the Cloudflare account; deploy the Worker from `main`; pass
+   its URL to the Vite build as `VITE_BLOCK_BATTLE_URL` in the Amplify console; origin check for
+   `https://games.paulatkins.com.au`; a budget or usage alert. Two people on two networks finish a
+   round. Add the `GAMES` entry (`multiplayer` tag), a thumbnail and a CHANGELOG bullet.
+7. **Line-clear attacks.** Rubble rows to the aimed opponent, the incoming queue that lands after
+   the next lock, the incoming meter, and aiming by key and by tap.
+8. **Charges.** Charge placement after clears, banking, `useCharge` and `cycleBank`, and the eight
+   effects, each a pure function with tests. Could split into two issues (attacks, then defence and
+   tactics).
+9. **Robustness.** Reconnect tokens and grace periods, lock deadlines and the per-piece time
+   floor, rate and size limits, failed joins per IP, protocol version mismatch, and match play
+   (first to _N_ rounds).
+10. **Polish.** Sounds that respect the music toggle, `prefers-reduced-motion`, phone layout for up
+    to five mini boards, chat and quick reactions, room settings. Later: teams and spectators.
+
+Separate follow-up, after PR #13 merges: **move Tetris onto `src/shared/blocks/`** so both games use
+one grid and piece module.
+
+## Naming
+
+Avoid "Tetris", "Tetri-" and "TetriNET" in any name, and avoid TetriNET's letters and sphere art for
+specials. A name should say "falling blocks, versus, friends". Ideas to check for clashes before
+choosing: _Rubble Rumble_, _Stack Scrap_, _Drop Duel_, _Pile-Up Party_, _Brick Brawl_. Paul picks.
+
+## Sources
+
+TetriNET:
+
+- [1] TetriNET 1.13 manual (St0rmCat), as shipped with the Linux client:
+  https://sources.debian.org/src/tetrinet/0.11+CVS20070911-2/tetrinet.txt/
+- [2] Wikipedia, "TetriNET": https://en.wikipedia.org/wiki/TetriNET
+- [3] iTetrinet wiki, special blocks: https://github-wiki-see.page/m/xale/iTetrinet/wiki/special-blocks
+- [4] iTetrinet wiki, field updates: https://github-wiki-see.page/m/xale/iTetrinet/wiki/field-updates
+- [5] iTetrinet wiki, server-to-client messages:
+  https://github-wiki-see.page/m/xale/iTetrinet/wiki/tetrinet-protocol:-server-to-client-messages
+- [6] iTetrinet wiki, client-to-server messages:
+  https://github-wiki-see.page/m/xale/iTetrinet/wiki/tetrinet-protocol:-client-to-server-messages
+- [7] iTetrinet wiki, new game rules string:
+  https://github-wiki-see.page/m/xale/iTetrinet/wiki/new-game-rules-string
+- [8] iTetrinet wiki, logging in to a server:
+  https://github-wiki-see.page/m/xale/iTetrinet/wiki/logging-in-to-a-server
+- [9] Linux tetrinet server source: https://sources.debian.org/src/tetrinet/0.11+CVS20070911-2/server.c/
+- [10] Linux tetrinet client game logic: https://sources.debian.org/src/tetrinet/0.11+CVS20070911-2/tetris.c/
+- [11] Linux tetrinet sockets: https://sources.debian.org/src/tetrinet/0.11+CVS20070911-2/sockets.c/
+- [12] Linux tetrinet header: https://sources.debian.org/src/tetrinet/0.11+CVS20070911-2/tetrinet.h/
+- [13] Linux tetrinet README: https://sources.debian.org/src/tetrinet/0.11+CVS20070911-2/README/
+- [14] Jetrix developer guide (protocol, 1.14 seed extension): https://jetrix.sourceforge.net/dev-guide.php.html
+- [15] Jetrix features: https://jetrix.sourceforge.net/features.php.html
+- [16] Jetrix user guide: https://jetrix.sourceforge.net/user-guide.php.html
+- [17] tetrinetx ChangeLog: https://sources.debian.org/src/tetrinetx/1.13.16-12.1/ChangeLog/
+- [18] tetrinetx manual page: https://backup.salixos.org/daily.0/repo/sbo/15.0/games/tetrinetx/tetrinetx.6
+- [19] tetrinetx package notes: https://pkgsrc.se/games/tetrinetx
+- [20] Hard Drop wiki, "Tetrinet": https://harddrop.com/wiki/Tetrinet
+- [21] Blocktrix (Wikipedia mirror): https://en.wikipedia.com/wiki/Blocktrix
+- [26] gtetrinet manual page: https://manpages.debian.org/testing/gtetrinet/gtetrinet.6
+
+Squash game (Paul's repo, read on 08/12/2026):
+
+- [S] `PaulAtkins88/squash-game` on `master`: `docs/adr/0001-hosting.md`, `docs/adr/0002-network-model.md`,
+  `packages/core/src/network/protocol.ts`, `protocolSchema.ts`, `parseMessage.ts`,
+  `apps/server/src/rooms/` (`RoomManager.ts`, `Room.ts`, `RoomLifecycle.ts`, `FailedJoinsPerIp.ts`,
+  `randomness.ts`), `apps/server/src/network/` (`WebSocketTransport.ts`, `ConnectionsPerIp.ts`,
+  `originCheck.ts`, `heartbeat.ts`, `healthCheck.ts`), `apps/server/src/shutdown/gracefulShutdown.ts`,
+  `apps/web/src/infrastructure/network/ServerWaker.ts`, `render.yaml`.
+
+Hosting (checked 08/12/2026):
+
+- [H] Load at 20 messages a second: our own estimate, same method as above.
+- [H1] RBA exchange rates, table F11.1: https://www.rba.gov.au/statistics/tables/csv/f11.1-data.csv
+- [H2] Render free instances: https://render.com/docs/free
+- [H3] Render regions: https://render.com/docs/regions
+- [H4] Render pricing: https://render.com/pricing
+- [H5] Render WebSockets: https://render.com/docs/websocket
+- [H6] AWS price list, API Gateway, Sydney:
+  https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonApiGateway/current/ap-southeast-2/index.json
+- [H7] API Gateway pricing: https://aws.amazon.com/api-gateway/pricing/
+- [H8] Lambda pricing: https://aws.amazon.com/lambda/pricing/
+- [H9] AWS price list, DynamoDB, Sydney:
+  https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonDynamoDB/current/ap-southeast-2/index.json
+- [H10] API Gateway WebSocket quotas:
+  https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html
+- [H11] Amplify Gen 2 custom resources: https://docs.amplify.aws/react/build-a-backend/add-aws-services/custom-resources/
+- [H12] CDK `WebSocketApi`: https://docs.aws.amazon.com/cdk/api/v2/docs/aws-cdk-lib.aws_apigatewayv2.WebSocketApi.html
+- [H13] Durable Objects WebSocket best practices: https://developers.cloudflare.com/durable-objects/best-practices/websockets/
+- [H14] Durable Objects pricing: https://developers.cloudflare.com/durable-objects/platform/pricing/
+- [H15] Durable Objects limits: https://developers.cloudflare.com/durable-objects/platform/limits/
+- [H16] Workers pricing: https://developers.cloudflare.com/workers/platform/pricing/
+- [H17] Durable Objects data location: https://developers.cloudflare.com/durable-objects/reference/data-location/
+- [H18] Where Durable Objects live (community map): https://where.durableobjects.live/
+- [H19] Fly.io pricing (full): https://fly.io/pricing?view=full
+- [H20] Fly.io pricing update, 01/10/2026: https://fly.io/pricing-update/
+- [H21] Fly.io auto-stop and auto-start: https://docs.fly.io/launch/autostop-autostart/
+- [H22] Fly.io billing: https://docs.fly.io/about/pricing
+- [H23] Deno Deploy pricing: https://deno.com/deploy/pricing
+- [H24] Railway pricing: https://railway.com/pricing
+- [H25] Cloudflare acquires PartyKit: https://blog.cloudflare.com/cloudflare-acquires-partykit
+
+Not confirmed: the Durable Objects cold start time, a Sydney (rather than Melbourne) location for
+Durable Objects, and Render Singapore latency from Australian homes.
