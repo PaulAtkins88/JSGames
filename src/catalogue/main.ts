@@ -25,40 +25,42 @@ function required<T extends HTMLElement>(id: string): T {
   return node as T;
 }
 
-function renderCard(game: Game): HTMLLIElement {
-  const item = el('li', 'card');
-  const link = el('a', 'card__link');
+/** One cabinet: a lit name panel, the thumbnail as its screen, then the blurb and the controls. */
+function renderCabinet(game: Game): HTMLLIElement {
+  const item = el('li', 'cabinets__item');
+  const link = el('a', 'cabinet game');
   link.href = gameHref(game);
   if (game.kind === 'external') {
     link.target = '_blank';
     link.rel = 'noopener';
   }
 
-  const media = el('div', 'card__media');
+  const screen = el('div', 'screen game__screen');
   const img = el('img');
   img.src = game.thumbnail;
   img.alt = '';
   img.loading = 'lazy';
   img.decoding = 'async';
-  media.append(img);
-  media.append(
-    el('span', `card__badge card__badge--${game.kind}`, game.kind === 'local' ? 'Plays here' : 'Opens new tab'),
+  screen.append(img);
+
+  const deck = el('div', 'game__deck');
+  deck.append(el('p', 'game__blurb', game.blurb));
+  if (game.kind === 'external' && game.note) deck.append(el('p', 'game__note', game.note));
+
+  const meta = el('ul', 'game__meta');
+  for (const tag of game.tags) meta.append(el('li', 'game__tag', TAG_LABELS[tag]));
+  meta.append(el('li', 'game__stack', game.stack));
+  deck.append(meta);
+
+  const controls = el('div', 'game__controls');
+  controls.append(
+    el('span', 'game__stick'),
+    el('span', 'game__where', game.kind === 'local' ? 'Plays here' : 'Opens in a new tab'),
+    el('span', 'game__play', 'Play'),
   );
+  deck.append(controls);
 
-  const body = el('div', 'card__body');
-  body.append(el('h2', 'card__title', game.title));
-  body.append(el('p', 'card__blurb', game.blurb));
-  if (game.kind === 'external' && game.note) body.append(el('p', 'card__note', game.note));
-
-  const meta = el('div', 'card__meta');
-  const tags = el('ul', 'card__tags');
-  for (const tag of game.tags) tags.append(el('li', 'card__tag', TAG_LABELS[tag]));
-  meta.append(tags, el('span', 'card__stack', game.stack));
-  body.append(meta);
-
-  body.append(el('span', 'card__cta', game.kind === 'local' ? 'Play' : 'Play ↗'));
-
-  link.append(media, body);
+  link.append(el('h2', 'game__marquee', game.title), screen, deck);
   link.setAttribute('aria-label', `Play ${game.title}${game.kind === 'external' ? ' (opens in a new tab)' : ''}`);
   item.append(link);
   return item;
@@ -66,7 +68,7 @@ function renderCard(game: Game): HTMLLIElement {
 
 function renderGames(list: HTMLElement, count: HTMLElement, tag: Tag | null): void {
   const games = filterGames(GAMES, tag);
-  list.replaceChildren(...games.map(renderCard));
+  list.replaceChildren(...games.map(renderCabinet));
   count.textContent = `${games.length} ${games.length === 1 ? 'game' : 'games'}${tag ? ` tagged ${TAG_LABELS[tag]}` : ''}`;
 }
 
@@ -74,7 +76,7 @@ function renderFilters(container: HTMLElement, onChange: (tag: Tag | null) => vo
   const usedTags = TAGS.filter((tag) => GAMES.some((game) => game.tags.includes(tag)));
   const options: readonly (Tag | null)[] = [null, ...usedTags];
   const buttons = options.map((tag) => {
-    const button = el('button', 'chip', tag ? TAG_LABELS[tag] : 'All');
+    const button = el('button', 'pill', tag ? TAG_LABELS[tag] : 'All');
     button.type = 'button';
     button.setAttribute('aria-pressed', String(tag === null));
     button.addEventListener('click', () => {

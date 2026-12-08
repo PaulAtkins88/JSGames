@@ -20,13 +20,16 @@ Apply in this order of precedence:
 
 ## Golden Paths
 
-**Link an externally hosted game.** Add a thumbnail (640 px wide PNG) to
+**Link an externally hosted game.** Add a thumbnail (a 640 by 480 px PNG of the game itself; the
+cabinet screen is 4:3 and crops anything else) to
 `src/catalogue/thumbnails/`, import it in `src/catalogue/games.ts`, and add a
 `kind: 'external'` entry to `GAMES` with an `https://` `url`. Add a `note` if the host is slow to
 wake. Add a `CHANGELOG.md` bullet.
 
 **Add a game hosted here.** Create `<game>/index.html`, `<game>/styles.css` and `<game>/src/main.ts`;
-put the rules in a pure `<game>/src/game.ts` with a `game.test.ts`. Then (the trap) add
+put the rules in a pure `<game>/src/game.ts` with a `game.test.ts`. Start `styles.css` with
+`@import '../src/shared/arcade.css';` and build the page from its parts (`.topbar`, `.cabinet`,
+`.screen`, `.led`, `.btn`), as Snake does. Then (the trap) add
 `<game>/index.html` to `rolldownOptions.input` in `vite.config.ts`, add `<game>/src` to `include`
 in `tsconfig.json`, and add a `kind: 'local'` entry to `GAMES`.
 

@@ -23,6 +23,12 @@ _Avoid_: remote game, linked game.
 **Tag**: a filter category on the catalogue (`arcade`, `puzzle`, `3d`, `multiplayer`, `idle`).
 _Avoid_: genre, category.
 
+**Cabinet**: the arcade-machine frame drawn around a game: one per game on the catalogue, and one
+around the board on a local game page (`.cabinet` in `src/shared/arcade.css`). Its parts are the
+**sign** (the yellow and red title box), the **screen** (the black bezel) and the **LED readout**
+(a label over a glowing number).
+_Avoid_: card, tile, panel.
+
 **Shell**: a game's `main.ts`, which owns the canvas, input, audio and loop. Contrast with the pure
 logic modules.
 

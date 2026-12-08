@@ -1,129 +1,89 @@
-@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+@import '../src/shared/arcade.css';
 
-:root {
-  --background-color: #f0f0f0;
-  --game-section-background: #202020;
-  --overlay-color: rgba(0, 0, 0, 0.5);
-  --game-over-screen-background: rgba(0, 0, 0, 0.8);
-  --button-color: #ff6347;
-  --button-hover-color: #ff4500;
-  --pause-button-color: #008000;
-  --pause-button-hover-color: #006400;
-  --reset-button-color: #0000ff;
-  --reset-button-hover-color: #00008b;
+/* Tetris page layout: the board on the left, the readouts and buttons on the right, at every width. */
+.tetris {
+  max-width: 640px;
 }
 
-* {
-  font-family: 'Press Start 2P', cursive;
-}
-
-body {
-  background-color: var(--background-color);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  height: 100vh;
-  margin: 0;
-  padding: 0;
-}
-
-/* CSS */
-#highScoresModal {
-  display: none; /* Hidden by default */
-  position: fixed; /* Stay in place */
-  z-index: 1; /* Sit on top */
-  left: 0;
-  top: 0;
-  width: 100%; /* Full width */
-  height: 100%; /* Full height */
-  overflow: auto; /* Enable scroll if needed */
-  background-color: rgb(0, 0, 0); /* Fallback color */
-  background-color: rgba(0, 0, 0, 0.4); /* Black w/ opacity */
-}
-
-/* Modal Content/Box */
-#highScoresModal .modal-content {
-  background-color: #fefefe;
-  margin: 15% auto; /* 15% from the top and centered */
-  padding: 20px;
-  border: 1px solid #888;
-  width: 80%; /* Could be more or less, depending on screen size */
-}
-
-/* The Close Button */
-#highScoresModal .close {
-  color: #aaa;
-  float: right;
-  font-size: 28px;
-  font-weight: bold;
-}
-
-#highScoresModal .close:hover,
-#highScoresModal .close:focus {
-  color: black;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-#gameSection {
+.tetris__cabinet {
   display: grid;
-  grid-template-columns: 1fr;
-  grid-template-rows: auto;
-  align-items: center;
+  grid-template-columns: auto minmax(104px, 220px);
   justify-content: center;
-  background-color: var(--game-section-background);
-  padding: 2vh;
-  border: 2px solid #404040;
-  border-radius: 10px;
-  max-width: 90vw;
-  margin: auto;
+  gap: clamp(10px, 3vw, 20px);
+  padding: clamp(12px, 3vw, 20px);
 }
 
+.tetris__screen {
+  align-self: start;
+  padding: clamp(8px, 2vw, 12px);
+}
+
+/* The board keeps its 1:2 shape and shrinks to fit a narrow or a short window. */
 #gameCanvas {
-  grid-row: 1;
+  display: block;
+  width: max(120px, min(300px, 100vw - 196px, (100dvh - 190px) / 2));
+  height: auto;
+  border-radius: 6px;
   touch-action: none; /* swipes control the game, not page scrolling */
-  width: 100%;
-  height: 60vh;
 }
 
-#rightColumn {
-  grid-row: 2;
-  display: grid;
-  grid-template-rows: 1fr 1fr 1fr;
-  align-items: center;
-  justify-items: center;
-  color: white;
-  height: 100%;
-}
-
-#rightColumn > div:last-child {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  margin-top: 8vh;
-}
-
-#nextPiece {
+.tetris__panel {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: 60vw;
-  height: 60vw;
+  gap: 10px;
+  min-width: 0;
 }
 
-#score {
-  font-size: 1em;
+.tetris__panel .led__value {
+  font-size: clamp(0.7rem, 3.2vw, 1rem);
 }
 
+#nextTetrominoCanvas {
+  display: block;
+  width: 100%;
+  max-width: 120px;
+  height: auto;
+  margin: 0 auto;
+}
+
+.tetris__buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.tetris__buttons .btn,
+.tetris__buttons .pill {
+  padding-inline: 8px;
+}
+
+.tetris__buttons .pill {
+  font-size: 0.95rem;
+  line-height: 1.2;
+}
+
+/* Music on: a green outline, so the toggle does not compete with the yellow Pause button. */
+.tetris__buttons .pill[aria-pressed='true'] {
+  color: var(--green);
+  background: var(--void);
+  border-color: var(--green);
+  box-shadow: none;
+}
+
+/* The speaker icon follows the button's aria-pressed state, which the shell sets. */
+.tetris__buttons [aria-pressed='true'] .tetris__music-off,
+.tetris__buttons [aria-pressed='false'] .tetris__music-on {
+  display: none;
+}
+
+/* Game over: dims the board and offers a restart. The shell shows both with display: block. */
 #gameOverOverlay {
   display: none;
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-color: var(--overlay-color);
+  inset: 0;
+  background: rgb(7 4 26 / 0.78);
+  border-radius: 16px;
 }
 
 #gameOverScreen {
@@ -131,131 +91,56 @@ body {
   position: absolute;
   top: 50%;
   left: 50%;
-  transform: translate(-50%, -50%);
-  background-color: var(--game-over-screen-background);
-  color: white;
-  padding: 20px;
-  border-radius: 10px;
+  width: max-content;
+  max-width: 90%;
   text-align: center;
+  transform: translate(-50%, -50%);
+}
+
+#gameOverScreen h2 {
+  margin: 0 0 18px;
+  font: 400 clamp(0.8rem, 4vw, 1.1rem) / 1.5 var(--pixel);
+  color: var(--yellow);
+}
+
+/* High scores: a small cabinet over a dimmed page. The shell shows it with display: block. */
+#highScoresModal {
+  display: none;
+  position: fixed;
+  inset: 0;
   z-index: 1;
+  overflow: auto;
+  padding: 10vh 16px;
+  background: rgb(7 4 26 / 0.82);
 }
 
-#buttonContainer {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.tetris__scores {
+  --accent: var(--yellow);
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 20px;
 }
 
-.button {
-  font-size: 1.5em;
-  padding: 10px 20px;
-  color: white;
-  border: none;
-  border-radius: 5px;
-  cursor: pointer;
-  transition: background-color 0.3s ease;
+.tetris__scores h2 {
+  margin: 0 0 14px;
+  font: 400 1rem/1.5 var(--pixel);
+  color: var(--yellow);
 }
 
-.startButton {
-  background-color: var(--button-color);
+#highScoresTable {
+  width: 100%;
+  margin-bottom: 18px;
+  border-collapse: collapse;
 }
 
-.startButton:hover {
-  background-color: var(--button-hover-color);
+#highScoresTable td {
+  padding: 8px 4px;
+  border-bottom: 2px dashed var(--edge);
+  overflow-wrap: anywhere;
 }
 
-.pauseButton {
-  background-color: var(--pause-button-color);
-}
-
-.pauseButton:hover {
-  background-color: var(--pause-button-hover-color);
-}
-
-.resetButton {
-  background-color: var(--reset-button-color);
-}
-
-.resetButton:hover {
-  background-color: var(--reset-button-hover-color);
-}
-
-.speaker-icon {
-  width: 1em;
-  height: 1em;
-  cursor: pointer;
-}
-
-@media (min-width: 767px) {
-  body {
-    overflow: hidden;
-  }
-  #nextPiece {
-    width: 80%;
-    height: 80%;
-  }
-  #gameSection {
-    grid-template-columns: 2fr 1fr;
-    grid-template-rows: auto;
-  }
-  #gameCanvas {
-    grid-row: 1 / span 2;
-    height: 80vh;
-  }
-  #rightColumn {
-    grid-row: 1;
-    justify-content: center;
-  }
-  #score {
-    font-size: 1em;
-  }
-}
-
-@media (max-width: 767px) {
-  header {
-    font-size: 0.5em; /* Make the text smaller */
-  }
-
-  body {
-    overflow: auto; /* Allow scrolling on small screens */
-  }
-
-  #gameSection {
-    grid-template-columns: 1fr; /* Stack the game and the controls vertically */
-    grid-template-rows: auto auto;
-    font-size: 0.5em; /* Make the text smaller */
-  }
-
-  #gameCanvas {
-    grid-row: 1; /* Put the game above the controls */
-    height: 50vh; /* Adjust as needed */
-  }
-
-  #rightColumn {
-    grid-row: 2; /* Put the controls below the game */
-    height: 35vh; /* Adjust as needed */
-  }
-
-  #nextPiece {
-    width: 100%; /* Adjust as needed */
-    height: 100%; /* Adjust as needed */
-    /* font-size: 0.5em; Make the text smaller */
-  }
-
-  #nextTetrominoCanvas {
-    width: 50%; /* Adjust as needed */
-    height: 80%; /* Adjust as needed */
-  }
-
-  #score {
-    /* font-size: .75em; Make the text smaller */
-  }
-
-  #buttonContainer {
-    width: 100%; /* Adjust as needed */
-  }
-
-  footer {
-    font-size: 0.5em; /* Make the text smaller */
-  }
+#highScoresTable td:nth-child(2) {
+  font: 400 0.8rem var(--pixel);
+  color: var(--green);
+  text-align: right;
 }

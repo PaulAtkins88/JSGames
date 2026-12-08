@@ -4,31 +4,33 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Browser games built by Paul Atkins: Tetris, Snake, 3D squash and more." />
-    <meta name="theme-color" content="#05060a" />
-    <title>Paul Atkins' Games</title>
+    <meta name="theme-color" content="#130b2e" />
+    <title>Paul's Arcade</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Press+Start+2P&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Press+Start+2P&display=swap"
       rel="stylesheet"
     />
     <link href="./src/catalogue/styles.css" rel="stylesheet" />
   </head>
   <body>
-    <main class="arcade">
-      <header class="marquee">
-        <div class="marquee__frame">
-          <h1 class="marquee__title">Paul's Arcade</h1>
+    <main class="hall">
+      <header class="hall__header">
+        <div class="sign">
+          <div class="sign__bulbs" aria-hidden="true"></div>
+          <h1 class="sign__title">Paul's Arcade</h1>
+          <div class="sign__bulbs" aria-hidden="true"></div>
         </div>
-        <p class="marquee__tagline">Insert coin. Pick a cabinet. No queue.</p>
+        <p class="hall__tagline">Pick a cabinet. No coins needed.</p>
       </header>
 
-      <nav class="filters" aria-label="Filter games">
-        <ul class="filters__list" id="filters"></ul>
+      <nav aria-label="Filter games">
+        <ul class="filters" id="filters"></ul>
       </nav>
 
       <p class="count" id="count" aria-live="polite"></p>
-      <ul class="grid" id="games"></ul>
+      <ul class="cabinets" id="games"></ul>
 
       <footer class="credits">
         <p>
