@@ -16,9 +16,10 @@ description: Run the JARVIS orchestration loop end-to-end for one or more GitHub
     (`rolldownOptions.input`) and an entry in `src/catalogue/games.ts`. Missing the Vite entry
     means the page is absent from `dist/` while `npm run dev` still serves it.
   - `public/tetris_react/` is a prebuilt bundle with no source in this repo. Do not edit or format it.
-  - Tetris high scores live in a public S3 bucket that only allows the production origin, so they
-    fail with a CORS error on localhost. That is expected; never point local runs at a different
-    bucket or write test scores to production.
+  - Tetris high scores come from the high-scores Lambda (`amplify/`, ADR 0002). `npm run dev`
+    has no URL for it, so the table is empty locally. That is expected; never point local runs at
+    the production URL or write test scores to production. Use `npx ampx sandbox` for a personal
+    backend if a change needs one.
   - Play the changed game in `npm run dev` before opening the PR: unit tests cover game logic, not
     canvas, input or audio.
 

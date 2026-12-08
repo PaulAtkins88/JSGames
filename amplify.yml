@@ -1,5 +1,5 @@
 version: 1
-frontend:
+backend:
   phases:
     preBuild:
       commands:
@@ -8,6 +8,18 @@ frontend:
         - npm ci
     build:
       commands:
+        # Deploys amplify/ (the Tetris high scores Lambda and table, ADR 0002) for this branch and
+        # writes amplify_outputs.json.
+        - npx ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - nvm use 24
+    build:
+      commands:
+        # Hand the high scores URL to Vite. Fails the build if the backend wrote no outputs.
+        - node -e "const { custom } = require('./amplify_outputs.json'); require('node:fs').writeFileSync('.env.production.local', 'VITE_HIGH_SCORES_URL=' + custom.highScoresUrl + '\n')"
         - npm run build
   artifacts:
     baseDirectory: dist

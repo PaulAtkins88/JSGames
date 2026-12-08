@@ -3,3 +3,7 @@ dist/
 .DS_Store
 *.local
 .hintrc
+
+# Amplify Gen 2 (ADR 0002)
+.amplify/
+amplify_outputs.json
