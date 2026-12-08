@@ -41,6 +41,10 @@ npm run verify       # format:check + typecheck + test + build: run before every
   `src/catalogue/thumbnails/` and are imported so Vite fingerprints them.
 - **One folder per local game, one Vite page each.** `tetris/` and `snake/` each have an
   `index.html`, a `styles.css`, `assets/`, and `src/` with `main.ts` as the entry.
+- **One shared look.** [`src/shared/arcade.css`](src/shared/arcade.css) holds the colour and type
+  tokens, the carpet and the cabinet parts (`.sign`, `.cabinet`, `.screen`, `.led`, `.btn`, `.pill`).
+  Each page's `styles.css` imports it and adds layout only. A local game page starts with a
+  `.topbar`: a link back to the catalogue and the game's name in a small sign.
 - **Logic is pure; `main.ts` is the shell.** Each game keeps rules in DOM-free, immutable modules
   that Vitest covers (`tetris/src/grid.ts`, `tetrominoes.ts`, `scoring.ts`; `snake/src/game.ts`).
   `main.ts` owns the canvas, input, audio and the `requestAnimationFrame` loop, with a fixed tick
@@ -63,8 +67,8 @@ npm run verify       # format:check + typecheck + test + build: run before every
   `main.ts`. Inject randomness (`rng`/`RandomSource`) so logic tests are deterministic.
 - Import assets (images, sounds) through Vite rather than hard-coding paths.
 - Every `audio.play()` handles the rejected promise (autoplay policy).
-- Accessibility: keyboard reachable links and buttons, visible focus, `prefers-reduced-motion`
-  respected on the catalogue.
+- Accessibility: keyboard reachable links and buttons (real `<button>`s, not clickable icons),
+  visible focus, `prefers-reduced-motion` respected on every page.
 - Australian English in prose and comments; no em-dashes. Code identifiers keep their real spelling.
 
 ## Coding Principles

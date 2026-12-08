@@ -58,7 +58,8 @@ function requireElement<T extends HTMLElement>(id: string, type: new () => T): T
 
 const canvas = requireElement('game-board', HTMLCanvasElement);
 const startButton = requireElement('start-button', HTMLButtonElement);
-const highScoreCell = requireElement('high-score', HTMLTableCellElement);
+const scoreLabel = requireElement('score', HTMLElement);
+const highScoreLabel = requireElement('high-score', HTMLElement);
 const context = canvas.getContext('2d');
 if (!context) throw new Error('Canvas 2D context is unavailable');
 
@@ -123,7 +124,7 @@ function readHighScore(): number {
 }
 
 function showHighScore(score: number): void {
-  highScoreCell.textContent = String(score);
+  highScoreLabel.textContent = String(score);
 }
 
 function drawSprite(image: HTMLImageElement, cell: { x: number; y: number }): void {
@@ -132,8 +133,8 @@ function drawSprite(image: HTMLImageElement, cell: { x: number; y: number }): vo
 
 function drawText(text: string, y: number): void {
   if (!context) return;
-  context.fillStyle = 'white';
-  context.font = '50px Arial';
+  context.fillStyle = '#ffd23f';
+  context.font = '48px "Press Start 2P", monospace';
   context.textAlign = 'center';
   context.textBaseline = 'alphabetic';
   context.fillText(text, canvas.width / 2, y);
@@ -157,7 +158,7 @@ function render(state: GameState, sprites: Sprites): void {
   });
   if (state.food) drawSprite(sprites.apple, state.food);
 
-  drawText(`Score: ${state.score}`, 50);
+  scoreLabel.textContent = String(state.score);
   if (state.status === 'over') drawText('Game Over', canvas.height / 2);
 }
 

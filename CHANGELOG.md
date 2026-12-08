@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Catalogue redesigned as Paul's Arcade, with readable text and a layout that fits phones.
+- New arcade look across the site: each game on the catalogue is a cabinet with a lit name sign,
+  a screen and a Play button, on a neon carpet. Tetris and Snake now sit in the same cabinets, with
+  LED score readouts, chunky buttons and a link back to the arcade.
+- Tetris keeps the board beside the scores and buttons on a phone, so they fit on one screen.
+- Snake shows the score and best score under the board instead of drawing the score over it.
+- Tetris music is now a proper on/off button you can reach with the keyboard.
 - Tetris and Snake rewritten in TypeScript on Vite, with unit tests for the game rules.
 - Snake's board scales to fit small screens.
 - Tetris music starts when you press Start (browsers block it on page load).

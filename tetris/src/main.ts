@@ -50,8 +50,7 @@ const gameOverOverlay = byId('gameOverOverlay', HTMLElement);
 const gameOverScreen = byId('gameOverScreen', HTMLElement);
 const highScoresModal = byId('highScoresModal', HTMLElement);
 const highScoresTable = byId('highScoresTable', HTMLTableElement);
-const speakerOn = byId('speaker-on', SVGElement);
-const speakerOff = byId('speaker-off', SVGElement);
+const musicButton = byId('musicButton', HTMLButtonElement);
 const themeSong = byId('theme-song', HTMLAudioElement);
 const clearLineSound = new Audio(clearLineUrl);
 const clearLineFourSound = new Audio(clearLineFourUrl);
@@ -77,8 +76,8 @@ function readStoredBestScore(): number {
 }
 
 function showScores(): void {
-  scoreLabel.textContent = `Score: ${score}`;
-  bestScoreLabel.textContent = `Best: ${bestScore}`;
+  scoreLabel.textContent = String(score);
+  bestScoreLabel.textContent = String(bestScore);
 }
 
 /** Plays a clip from the start. Browsers may reject playback (autoplay policy), which is not an error here. */
@@ -95,8 +94,7 @@ function startMusic(): void {
 
 function setMusicEnabled(enabled: boolean): void {
   musicEnabled = enabled;
-  speakerOn.style.display = enabled ? 'inline-block' : 'none';
-  speakerOff.style.display = enabled ? 'none' : 'inline-block';
+  musicButton.setAttribute('aria-pressed', String(enabled));
   if (enabled) {
     // Only start playing once a game is under way; before that the first Start click does it.
     if (phase === 'running') {
@@ -390,8 +388,8 @@ onClick('highScoresButton', () => void showHighScores());
 onClick('closeModalButton', () => {
   highScoresModal.style.display = 'none';
 });
-speakerOn.addEventListener('click', () => setMusicEnabled(false));
-speakerOff.addEventListener('click', () => setMusicEnabled(true));
+// Not onClick: the toggle keeps focus, so a keyboard player can switch it again or tab onwards.
+musicButton.addEventListener('click', () => setMusicEnabled(!musicEnabled));
 // #endregion
 
 showScores();

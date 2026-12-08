@@ -1,88 +1,42 @@
-body {
-  background-color: #000;
-  color: #fff;
-  font-family: Arial, sans-serif;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  min-height: 100vh;
-  margin: 0;
-  padding: 0;
+@import '../src/shared/arcade.css';
+
+/* Snake page layout: the board on top, the readouts and Start underneath. The page narrows on a
+   short window so the 4:3 board and the Start button both stay in view. */
+.snake {
+  max-width: max(320px, min(880px, (100dvh - 250px) * 4 / 3));
 }
 
-#game-title {
-  font-size: 2em;
-  color: #4caf50;
-  text-align: center;
+.snake__cabinet {
+  --accent: var(--green);
+  padding: clamp(12px, 3vw, 20px);
 }
 
-#game-subtitle {
-  font-size: 1.2em;
-  color: #fff;
-  text-align: center;
-}
-
-#prompt-count {
-  font-size: 1em;
-  color: #fff;
-  text-align: center;
-}
-
-#game-container {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-width: 806px;
-  padding: 0 8px;
-  box-sizing: border-box;
-}
 #game-board {
-  align-self: center;
   display: block;
   width: 100%;
-  max-width: 800px;
   height: auto; /* keeps the 4:3 shape; the logical size stays 800x600 */
-  border: 3px solid white;
-  box-sizing: border-box;
+  border-radius: 6px;
   touch-action: none; /* let swipes steer the snake instead of scrolling the page */
 }
-#start-button {
-  background-color: #4caf50; /* Green */
-  border: none;
-  color: white;
-  padding: 15px 32px;
-  text-align: center;
-  text-decoration: none;
-  display: block;
-  font-size: 16px;
-  margin: 20px auto;
-  transition-duration: 0.4s;
-  cursor: pointer;
+
+.snake__deck {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
 }
 
-#start-button:disabled {
-  background-color: #ccc;
+.snake__deck .btn {
+  min-width: 140px;
 }
 
-#start-button:hover {
-  background-color: #45a049;
-}
+@media (max-width: 480px) {
+  .snake__deck {
+    grid-template-columns: 1fr 1fr;
+  }
 
-#score-table {
-  color: #fff;
-  margin: 20px auto;
-  border-collapse: collapse;
-  width: 100%;
-}
-
-#score-table th,
-#score-table td {
-  border: 1px solid #ddd;
-  padding: 10px;
-  text-align: center;
-}
-
-#score-table th {
-  background-color: #4caf50;
-  color: white;
+  .snake__deck .btn {
+    grid-column: 1 / -1;
+  }
 }
