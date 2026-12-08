@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Tetris asks for your name whenever your score makes the top 20 high scores, not only when it beats
+  the best score.
 - Catalogue redesigned as Paul's Arcade, with readable text and a layout that fits phones.
 - New arcade look across the site: each game on the catalogue is a cabinet with a lit name sign,
   a screen and a Play button, on a neon carpet. Tetris and Snake now sit in the same cabinets, with

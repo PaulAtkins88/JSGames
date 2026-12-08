@@ -65,6 +65,15 @@ export function rankTopScores(entries: readonly ScoreSubmission[], size: number 
   return Object.fromEntries(ranked.map(({ name, score }) => [name, score]));
 }
 
+/** True when `score` would get onto the table: a valid score that fills a free place or beats the lowest entry. */
+export function earnsPlace(score: number, highScores: HighScores, size: number = TABLE_SIZE): boolean {
+  if (scoreProblem(score) !== null) {
+    return false;
+  }
+  const scores = Object.values(highScores);
+  return scores.length < size || score > Math.min(...scores);
+}
+
 /** True when `value` is a name-to-score table, as the high scores endpoint returns. */
 export function isHighScores(value: unknown): value is HighScores {
   return (
