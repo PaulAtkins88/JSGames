@@ -52,6 +52,7 @@ const highScoresModal = byId('highScoresModal', HTMLElement);
 const highScoresTable = byId('highScoresTable', HTMLTableElement);
 const speakerOn = byId('speaker-on', SVGElement);
 const speakerOff = byId('speaker-off', SVGElement);
+const musicButton = byId('musicButton', HTMLButtonElement);
 const themeSong = byId('theme-song', HTMLAudioElement);
 const clearLineSound = new Audio(clearLineUrl);
 const clearLineFourSound = new Audio(clearLineFourUrl);
@@ -77,8 +78,8 @@ function readStoredBestScore(): number {
 }
 
 function showScores(): void {
-  scoreLabel.textContent = `Score: ${score}`;
-  bestScoreLabel.textContent = `Best: ${bestScore}`;
+  scoreLabel.textContent = String(score);
+  bestScoreLabel.textContent = String(bestScore);
 }
 
 /** Plays a clip from the start. Browsers may reject playback (autoplay policy), which is not an error here. */
@@ -95,6 +96,7 @@ function startMusic(): void {
 
 function setMusicEnabled(enabled: boolean): void {
   musicEnabled = enabled;
+  musicButton.setAttribute('aria-pressed', String(enabled));
   speakerOn.style.display = enabled ? 'inline-block' : 'none';
   speakerOff.style.display = enabled ? 'none' : 'inline-block';
   if (enabled) {
@@ -390,8 +392,7 @@ onClick('highScoresButton', () => void showHighScores());
 onClick('closeModalButton', () => {
   highScoresModal.style.display = 'none';
 });
-speakerOn.addEventListener('click', () => setMusicEnabled(false));
-speakerOff.addEventListener('click', () => setMusicEnabled(true));
+onClick('musicButton', () => setMusicEnabled(!musicEnabled));
 // #endregion
 
 showScores();
