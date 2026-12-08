@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkSubmission, isHighScores, MAX_NAME_LENGTH, rankTopScores } from './highScoreRules';
+import { checkSubmission, earnsPlace, isHighScores, MAX_NAME_LENGTH, rankTopScores } from './highScoreRules';
 
 describe('checkSubmission', () => {
   it.each(['Ann', 'Paul A', "O'Brien", 'J.R.', 'Zoë', '李雷', 'player_2', 'x-ray'])('accepts the name %s', (name) => {
@@ -65,5 +65,28 @@ describe('isHighScores', () => {
 
   it.each([null, [], 'scores', { Ann: '300' }, { Ann: Number.NaN }])('rejects %j', (value) => {
     expect(isHighScores(value)).toBe(false);
+  });
+});
+
+describe('earnsPlace', () => {
+  const fullTable = Object.fromEntries(Array.from({ length: 3 }, (_, i) => [`p${i}`, (i + 1) * 100]));
+
+  it('takes any valid score while the table has a free place', () => {
+    expect(earnsPlace(50, { ann: 4450 })).toBe(true);
+    expect(earnsPlace(950, {})).toBe(true);
+  });
+
+  it('takes a score that beats the lowest entry of a full table', () => {
+    expect(earnsPlace(150, fullTable, 3)).toBe(true);
+  });
+
+  it('refuses a score that only ties or trails the lowest entry of a full table', () => {
+    expect(earnsPlace(100, fullTable, 3)).toBe(false);
+    expect(earnsPlace(50, fullTable, 3)).toBe(false);
+  });
+
+  it('refuses a score the endpoint would reject', () => {
+    expect(earnsPlace(0, {})).toBe(false);
+    expect(earnsPlace(75, {})).toBe(false);
   });
 });
