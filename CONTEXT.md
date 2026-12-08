@@ -88,6 +88,17 @@ _Avoid_: score, leaderboard, win list
 they are in the round.
 _Avoid_: target (a target is whoever a single charge is fired at, which may be yourself)
 
+**Bag**: the seeded 7-bag. Every player in a round gets the same piece sequence from the round's
+seed (`pieceAt`).
+_Avoid_: randomiser, queue
+
+**Placement**: the lock a browser sends (`pieceIndex`, rotation, row, column). The server accepts it
+only if it is the next piece, fits, rests and is reachable from the spawn point (`checkPlacement`).
+_Avoid_: move, drop
+
+**Ghost piece**: the outline showing where the falling tetromino will land, the same position a hard
+drop goes to (`landingPiece`).
+
 **Rubble**: grey blocks pushed up from the bottom of a board by an attack, a row at a time, each
 row with one gap.
 _Avoid_: garbage, junk lines

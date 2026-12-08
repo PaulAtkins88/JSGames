@@ -16,5 +16,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "tetris/src", "snake/src", "vite.config.ts"]
+  "include": ["src", "rubble-rumble/src", "tetris/src", "snake/src", "vite.config.ts"]
 }
