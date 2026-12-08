@@ -33,22 +33,22 @@ is no new risk.
    for `PaulAtkins88/JSGames` only > pick the repository > **Configure your project**.
 2. Set up the project:
 
-   | Setting                   | Value                                                   |
-   | ------------------------- | ------------------------------------------------------- |
-   | Project / Worker name     | `rubble-rumble` (must match `name` in `wrangler.jsonc`) |
-   | Production branch         | `main`                                                  |
-   | Root directory            | `server/rubble-rumble`                                  |
-   | Build command             | `cd ../.. && npm ci`                                    |
-   | Deploy command            | `npx wrangler deploy`                                   |
-   | Builds for other branches | off                                                     |
-   | Build variables           | `SKIP_DEPENDENCY_INSTALL` = `1`, `NODE_VERSION` = `24`  |
-   | API token                 | leave the default (Cloudflare makes one for this build) |
+   | Setting               | Value                                                   |
+   | --------------------- | ------------------------------------------------------- |
+   | Project / Worker name | `rubble-rumble` (must match `name` in `wrangler.jsonc`) |
+   | Production branch     | `main`                                                  |
+   | Root directory        | `server/rubble-rumble`                                  |
+   | Build command         | `cd ../.. && npm ci`                                    |
+   | Deploy command        | `npx wrangler deploy`                                   |
+   | Build variables       | `SKIP_DEPENDENCY_INSTALL` = `1`, `NODE_VERSION` = `24`  |
+   | API token             | leave the default (Cloudflare makes one for this build) |
 
    The root directory holds `wrangler.jsonc`, but `package.json` and the shared rules sit at the
    top of the repository, so the build command installs from there and `npx` finds that `wrangler`.
 
 3. **Settings** > **Build** > **Build watch paths**: include only the files the Worker is built
-   from, so a page-only push does not redeploy it (a deploy ends every open room):
+   from (paths from the top of the repository), so a page-only push does not redeploy it. A deploy
+   ends every open room.
 
    ```text
    server/rubble-rumble/*
@@ -59,13 +59,17 @@ is no new risk.
    package-lock.json
    ```
 
-4. **Save and Deploy**. When the build is green, note the Worker's URL from its overview page.
+4. **Settings** > **Build** > **Branch control**: untick **Enable Preview Builds**, so only `main`
+   deploys.
+5. **Save and Deploy**. When the build is green, note the Worker's URL from its overview page.
+6. Check the watch paths once: a later push that only changes the catalogue should start no Worker
+   build, and one that changes `rubble-rumble/src/rules/` should.
 
 ### 3. Tell the site where the server is
 
 1. Amplify console > app `dczjfe6djnjz9` > **Hosting** > **Environment variables** > add
-   `VITE_RUBBLE_RUMBLE_URL` = `wss://rubble-rumble.<subdomain>.workers.dev` (the Worker URL with
-   `wss://` in place of `https://`, no trailing path).
+   `VITE_RUBBLE_RUMBLE_URL` = `wss://rubble-rumble.<subdomain>.workers.dev` (the Worker URL, no
+   path; the page also accepts it as `https://`).
 2. Redeploy `main` in Amplify (or push to it). From that build on, the catalogue lists Rubble Rumble
    and its lobby opens rooms.
 
@@ -79,11 +83,23 @@ is no new risk.
   `.env` file sets `VITE_RUBBLE_RUMBLE_URL` ([`serverUrl.ts`](../rubble-rumble/src/lobby/serverUrl.ts)).
 - **No server, no listing.** A production build without `VITE_RUBBLE_RUMBLE_URL` leaves Rubble
   Rumble out of the catalogue, and its page (if opened directly) plays solo and says online rooms
-  are not open yet. So merging can never list a game whose server is not live.
+  are not open yet. So merging alone never lists the game; set the variable once the Worker is live.
 - **Protocol changes.** The Worker and the page deploy separately and race. A mismatch fails cleanly
   with `protocolMismatch`; a change that bumps `PROTOCOL_VERSION` should reach the Worker first.
 
 ## Checking it
+
+After the first Amplify build with the variable:
+
+1. The live catalogue lists Rubble Rumble. Two people on different networks (say, home wi-fi and a
+   phone on mobile data) create and join one room and finish a round.
+2. Another origin is refused (expect `403`):
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Upgrade: websocket' -H 'Origin: https://example.com' https://rubble-rumble.<subdomain>.workers.dev/rooms/new
+   ```
+
+Then, from time to time:
 
 - Workers & Pages > `rubble-rumble` > **Deployments** shows each build from `main`.
 - Once a month for three months, check Workers and Durable Objects usage (ADR 0003, review on

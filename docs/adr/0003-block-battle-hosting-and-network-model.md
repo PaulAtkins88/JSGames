@@ -174,5 +174,5 @@ The Worker deploys with **Cloudflare Workers Builds** (Cloudflare's Git integrat
 not a GitHub Action: no Cloudflare API token is kept in GitHub, it needs no Actions minutes, and it
 follows the site's own model (Amplify builds from `main`). Build watch paths limit redeploys to the
 files the Worker is built from, because a deploy ends every open room. The catalogue lists the game
-only in a build that has `VITE_RUBBLE_RUMBLE_URL`, so the site never lists it before the server is
-live. Steps: [docs/rubble-rumble-deploy.md](../rubble-rumble-deploy.md).
+only in a build that has `VITE_RUBBLE_RUMBLE_URL`, so merging alone never lists it: Paul sets the
+variable once the Worker is live. Steps: [docs/rubble-rumble-deploy.md](../rubble-rumble-deploy.md).

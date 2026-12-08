@@ -6,7 +6,8 @@ code, docs, and conversation stay aligned. The canonical engineering guide is [`
 ## Domain language
 
 **Catalogue**: the home page that lists every game, rendered from `GAMES` in
-`src/catalogue/games.ts`. The site's public name is Paul's Arcade.
+`src/catalogue/games.ts`. The site's public name is Paul's Arcade. Rubble Rumble is in `GAMES` only
+when the build has a room server (`VITE_RUBBLE_RUMBLE_URL`, or the local one under `npm run dev`).
 _Avoid_: index, launcher, portal.
 
 **Game**: one entry in the catalogue, the `Game` union. Every game has an `id`, `title`, `blurb`,

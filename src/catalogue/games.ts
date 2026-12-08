@@ -36,28 +36,7 @@ export interface ExternalGame extends GameBase {
 
 export type Game = LocalGame | ExternalGame;
 
-const RUBBLE_RUMBLE: LocalGame = {
-  kind: 'local',
-  id: 'rubble-rumble',
-  title: 'Rubble Rumble',
-  blurb:
-    'A falling-block battle for 2 to 6 players. Clear lines to send rubble at your rivals, and be the last board standing. Share a room code to play with friends.',
-  thumbnail: rubbleRumbleThumb,
-  tags: ['puzzle', 'multiplayer'],
-  stack: 'TypeScript, canvas, Cloudflare',
-  path: 'rubble-rumble/index.html',
-};
-
-/**
- * The catalogue, with Rubble Rumble only when the page has a room server to play on: a production
- * build lists it once `VITE_RUBBLE_RUMBLE_URL` is set, so merging can never list a game whose
- * server is not live yet.
- */
-export function catalogue(roomServerLive: boolean): readonly Game[] {
-  return roomServerLive ? [...LISTED, RUBBLE_RUMBLE] : LISTED;
-}
-
-const LISTED: readonly Game[] = [
+const ALWAYS_LISTED: readonly Game[] = [
   {
     kind: 'external',
     id: 'squash',
@@ -126,6 +105,26 @@ const LISTED: readonly Game[] = [
     url: 'https://paulatkins88.github.io/paperclips/',
   },
 ];
+
+const RUBBLE_RUMBLE: LocalGame = {
+  kind: 'local',
+  id: 'rubble-rumble',
+  title: 'Rubble Rumble',
+  blurb:
+    'A falling-block battle for 2 to 6 players. Clear lines to send rubble at your rivals, and be the last board standing. Share a room code to play with friends.',
+  thumbnail: rubbleRumbleThumb,
+  tags: ['puzzle', 'multiplayer'],
+  stack: 'TypeScript, canvas, Cloudflare',
+  path: 'rubble-rumble/index.html',
+};
+
+/**
+ * The catalogue, with Rubble Rumble only when the page has a room server to play on: a production
+ * build lists it once `VITE_RUBBLE_RUMBLE_URL` is set in Amplify, so merging alone never lists it.
+ */
+export function catalogue(roomServerLive: boolean): readonly Game[] {
+  return roomServerLive ? [...ALWAYS_LISTED, RUBBLE_RUMBLE] : ALWAYS_LISTED;
+}
 
 export const GAMES: readonly Game[] = catalogue(ROOM_SERVER_URL !== null);
 

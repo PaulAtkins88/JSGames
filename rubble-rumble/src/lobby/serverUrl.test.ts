@@ -14,10 +14,14 @@ describe('roomServerUrl', () => {
     expect(roomServerUrl(false, ` ${DEPLOYED}/ `)).toBe(DEPLOYED);
   });
 
+  it('turns the https URL the Cloudflare dashboard shows into wss', () => {
+    expect(roomServerUrl(false, 'https://rubble-rumble.example.workers.dev')).toBe(DEPLOYED);
+  });
+
   it('has no room server in a production build without a usable URL', () => {
     expect(roomServerUrl(false, undefined)).toBeNull();
     expect(roomServerUrl(false, '')).toBeNull();
     expect(roomServerUrl(false, 'ws://rubble-rumble.example.workers.dev')).toBeNull();
-    expect(roomServerUrl(false, 'https://rubble-rumble.example.workers.dev')).toBeNull();
+    expect(roomServerUrl(false, 'http://rubble-rumble.example.workers.dev')).toBeNull();
   });
 });
