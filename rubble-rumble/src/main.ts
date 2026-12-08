@@ -1,4 +1,6 @@
 import { pieceShape, type ActivePiece } from '../../src/shared/blocks/piece';
+import { startLobby } from './lobby/lobby';
+import { byId } from './dom';
 import { CHARGE_COLOUR, RUBBLE_COLOUR, TETROMINO_COLOURS } from './colours';
 import { BOARD_HEIGHT, BOARD_WIDTH, type BoardCell } from './rules/cells';
 import {
@@ -31,14 +33,6 @@ const KEY_ACTIONS: Readonly<Record<string, SoloAction>> = {
 // #endregion
 
 // #region DOM
-function byId<T extends HTMLElement>(id: string, type: abstract new () => T): T {
-  const element = document.getElementById(id);
-  if (!(element instanceof type)) {
-    throw new Error(`Missing or wrong element type: #${id}`);
-  }
-  return element;
-}
-
 const canvas = byId('board', HTMLCanvasElement);
 const context = canvas.getContext('2d');
 if (!context) {
@@ -214,7 +208,20 @@ function startLoop(): void {
 // #endregion
 
 // #region input
+/** True for a key press aimed at something the player types into, such as the lobby's name field. */
+function isTextField(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
 window.addEventListener('keydown', (event) => {
+  if (isTextField(event.target)) {
+    return;
+  }
   if (event.ctrlKey || event.metaKey || event.altKey) {
     return;
   }
@@ -274,3 +281,4 @@ document.addEventListener('visibilitychange', () => {
 
 syncButtons();
 render();
+startLobby();

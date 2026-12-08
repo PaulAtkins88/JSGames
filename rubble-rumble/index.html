@@ -69,6 +69,50 @@
         </div>
       </section>
 
+      <section class="cabinet rubble__lobby" id="lobby" hidden aria-labelledby="lobbyHeading">
+        <h2 class="rubble__lobby-title" id="lobbyHeading">Play online</h2>
+
+        <div id="lobbyForm">
+          <div class="rubble__field">
+            <label for="lobbyName">Your name</label>
+            <!-- In the join form, so Enter after typing a name joins the room a link filled in. -->
+            <input id="lobbyName" class="rubble__input" type="text" autocomplete="nickname" form="lobbyJoinForm" />
+          </div>
+          <div class="rubble__lobby-actions">
+            <button class="btn btn--red" id="lobbyCreate" type="button">Create room</button>
+          </div>
+          <form id="lobbyJoinForm" class="rubble__join" novalidate>
+            <div class="rubble__field">
+              <label for="lobbyCode">Room code</label>
+              <input
+                id="lobbyCode"
+                class="rubble__input rubble__input--code"
+                type="text"
+                autocapitalize="characters"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+            <button class="btn btn--cyan" id="lobbyJoin" type="submit">Join</button>
+          </form>
+        </div>
+
+        <div id="lobbyRoom" hidden>
+          <div class="led">
+            <span class="led__label">Room code</span>
+            <span class="led__value" id="lobbyRoomCode"></span>
+          </div>
+          <p class="rubble__link">Invite link: <a id="lobbyLink" href="./"></a></p>
+          <div class="rubble__lobby-actions">
+            <button class="btn" id="lobbyCopy" type="button">Copy link</button>
+            <button class="btn btn--red" id="lobbyLeave" type="button">Leave room</button>
+          </div>
+          <ol class="rubble__players" id="lobbyPlayers" aria-label="Players in the room"></ol>
+        </div>
+
+        <p class="rubble__status" id="lobbyStatus" role="status"></p>
+      </section>
+
       <p class="hint">
         Left and Right move. Up turns, Z turns the other way. Down drops one row, Space drops all the way. P pauses.
         Phone: use the buttons under the board.

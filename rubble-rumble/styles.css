@@ -104,3 +104,117 @@
     --board-free-height: calc(100dvh - 330px);
   }
 }
+
+/* Lobby: the name and join form, then the room with its players. Layout only. */
+.rubble__lobby {
+  --accent: var(--cyan);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 28px;
+  padding: clamp(12px, 3vw, 20px);
+}
+
+.rubble__lobby[hidden],
+.rubble__lobby [hidden] {
+  display: none;
+}
+
+.rubble__lobby-title {
+  margin: 0;
+  font: 400 clamp(0.8rem, 4vw, 1.1rem) / 1.5 var(--pixel);
+  color: var(--yellow);
+}
+
+/* `:not([hidden])` so an id selector cannot outrank the hidden rule above and show both views. */
+#lobbyForm:not([hidden]),
+#lobbyRoom:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rubble__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rubble__field label {
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.rubble__input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 12px;
+  font: 700 1.0625rem var(--body);
+  color: var(--ink);
+  background: var(--void);
+  border: 2px solid var(--edge);
+  border-radius: 10px;
+}
+
+.rubble__input:focus-visible {
+  outline: 3px solid var(--yellow);
+  outline-offset: 2px;
+  border-color: var(--yellow);
+}
+
+.rubble__input--code {
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+}
+
+.rubble__join {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.rubble__join .rubble__field {
+  flex: 1 1 140px;
+}
+
+.rubble__lobby-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+#lobbyRoomCode {
+  font-size: clamp(1.2rem, 7vw, 2rem);
+  letter-spacing: 0.2em;
+}
+
+.rubble__link {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.rubble__players {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rubble__players li {
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+  background: var(--void);
+  border: 2px solid var(--edge);
+  border-radius: 10px;
+}
+
+.rubble__status {
+  margin: 0;
+  min-height: 1.55em;
+  color: var(--muted);
+}

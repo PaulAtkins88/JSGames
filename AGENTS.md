@@ -39,7 +39,8 @@ play the game in `npm run dev` to check the shell (canvas, input, audio).
 ## Verify before opening a PR
 
 `npm run verify` (format:check, typecheck, vitest, build), then play the changed game in
-`npm run dev`.
+`npm run dev`. For Rubble Rumble's online lobby, also run the local room server with
+`npm run dev:rubble-server` and use two tabs.
 
 ## Release & workflow
 
