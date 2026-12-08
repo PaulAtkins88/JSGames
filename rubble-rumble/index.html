@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en-AU">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Rubble Rumble in the browser: stack falling blocks and clear lines. Part of Paul's Arcade."
+    />
+    <meta name="theme-color" content="#130b2e" />
+    <title>Rubble Rumble | Paul's Arcade</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Press+Start+2P&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="game-page rubble">
+      <header class="topbar">
+        <a class="pill" href="../">&larr; Paul's Arcade</a>
+        <div class="sign sign--small">
+          <h1 class="sign__title">Rubble Rumble</h1>
+        </div>
+      </header>
+
+      <section class="cabinet rubble__cabinet">
+        <div class="rubble__play">
+          <div class="screen rubble__screen">
+            <canvas id="board" width="300" height="600" role="img" aria-label="Rubble Rumble board"></canvas>
+            <div class="rubble__overlay" id="knockedOutOverlay" hidden>
+              <h2 id="knockedOutHeading" tabindex="-1">Knocked out</h2>
+              <button class="btn btn--red" id="playAgainButton" type="button">Play again</button>
+            </div>
+          </div>
+
+          <div class="rubble__pad" role="group" aria-label="Touch controls">
+            <button type="button" class="btn rubble__key" data-action="left" aria-label="Move left">&larr;</button>
+            <button type="button" class="btn rubble__key" data-action="right" aria-label="Move right">&rarr;</button>
+            <button
+              type="button"
+              class="btn rubble__key"
+              data-action="rotateAnticlockwise"
+              aria-label="Turn anticlockwise"
+            >
+              &#x21BA;
+            </button>
+            <button type="button" class="btn rubble__key" data-action="rotateClockwise" aria-label="Turn clockwise">
+              &#x21BB;
+            </button>
+            <button type="button" class="btn rubble__key" data-action="softDrop" aria-label="Drop one row">
+              &darr;
+            </button>
+            <button type="button" class="btn rubble__key" data-action="hardDrop" aria-label="Drop all the way">
+              &#x21E9;
+            </button>
+          </div>
+        </div>
+
+        <div class="rubble__panel">
+          <div class="led">
+            <span class="led__label">Lines</span>
+            <span class="led__value" id="lines">0</span>
+          </div>
+          <button class="btn btn--red" id="startButton" type="button">Start</button>
+          <button class="btn" id="pauseButton" type="button">Pause</button>
+        </div>
+      </section>
+
+      <p class="hint">
+        Left and Right move. Up turns, Z turns the other way. Down drops one row, Space drops all the way. P pauses.
+        Phone: use the buttons under the board.
+      </p>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

@@ -12,6 +12,7 @@ export default defineConfig({
         catalogue: page('index.html'),
         tetris: page('tetris/index.html'),
         snake: page('snake/index.html'),
+        rubbleRumble: page('rubble-rumble/index.html'),
       },
     },
   },
