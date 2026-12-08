@@ -34,7 +34,10 @@ export function bagAt(seed: number, bagIndex: number): readonly TetrominoName[] 
   return shuffle(TETROMINO_NAMES, createRandom(bagSeed));
 }
 
-/** The nth tetromino of a round. Every player in the round gets the same sequence from the same seed. */
+/**
+ * The nth tetromino of a round. Every player in the round gets the same sequence from the same seed.
+ * The seed is used as a 32-bit unsigned integer, so the server should draw it from 0 to 2^32 - 1.
+ */
 export function pieceAt(seed: number, pieceIndex: number): TetrominoName {
   if (!Number.isInteger(pieceIndex) || pieceIndex < 0) {
     throw new RangeError(`pieceIndex must be a non-negative integer, got ${pieceIndex}`);

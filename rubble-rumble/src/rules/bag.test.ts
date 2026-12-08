@@ -10,6 +10,12 @@ describe('pieceAt', () => {
     expect(firstPieces(SEED, 70)).toEqual(firstPieces(SEED, 70));
   });
 
+  it('keeps a fixed sequence, so the browser and the server cannot drift apart', () => {
+    // The page and the room server deploy separately: changing these values is a protocol change.
+    expect(firstPieces(0, 14).join('')).toBe('JZTSOILZLSITJO');
+    expect(firstPieces(SEED, 14).join('')).toBe('ZILJTOSZOISLJT');
+  });
+
   it('gives different sequences for different seeds', () => {
     expect(firstPieces(1, 70)).not.toEqual(firstPieces(2, 70));
   });

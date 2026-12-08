@@ -63,6 +63,14 @@ describe('checkPlacement', () => {
     expect(checkPlacement(createBoard(), SEED, PIECE_INDEX, { ...base, row: 2.5 })).toEqual({ ok: false, reason });
   });
 
+  it.each([4, -1, 1.5, Number.NaN, 1e12])('rejects rotation %d at once as not fitting', (rotation) => {
+    const base = placementOf(landingPiece(createBoard(), spawned(createBoard())));
+    expect(checkPlacement(createBoard(), SEED, PIECE_INDEX, { ...base, rotation })).toEqual({
+      ok: false,
+      reason: 'doesNotFit',
+    });
+  });
+
   it('rejects a floating placement', () => {
     const board = createBoard();
     const floating = placementOf(spawned(board));

@@ -39,6 +39,9 @@ export type RotationDirection = 'clockwise' | 'anticlockwise';
 export type Rotation = 0 | 1 | 2 | 3;
 export const ROTATIONS: readonly Rotation[] = [0, 1, 2, 3];
 
+/** Narrows an untrusted number (from the network, say) to a rotation. */
+export const isRotation = (value: number): value is Rotation => ROTATIONS.some((rotation) => rotation === value);
+
 /** Rotates a shape a quarter turn clockwise (reverse the rows, then transpose). */
 export function rotateClockwise(shape: Shape): Shape {
   const columnCount = shape[0]?.length ?? 0;

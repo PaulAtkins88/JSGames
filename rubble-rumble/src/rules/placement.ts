@@ -8,14 +8,14 @@ import {
   type ActivePiece,
   type MoveDirection,
 } from '../../../src/shared/blocks/piece';
-import type { Rotation, RotationDirection } from '../../../src/shared/blocks/tetrominoes';
+import { isRotation, type RotationDirection } from '../../../src/shared/blocks/tetrominoes';
 import { pieceAt } from './bag';
 import type { Board } from './cells';
 
-/** The lock message a browser sends (ADR 0003). */
+/** The lock message a browser sends (ADR 0003). Untrusted, so `rotation` is any number until checked. */
 export interface Placement {
   readonly pieceIndex: number;
-  readonly rotation: Rotation;
+  readonly rotation: number;
   readonly row: number;
   readonly col: number;
 }
@@ -60,7 +60,10 @@ export function isReachable<C>(grid: Grid<C>, target: ActivePiece): boolean {
   return false;
 }
 
-/** The server's check on every lock. It does not lock; the caller does that with `lockPiece`. */
+/**
+ * The server's check on every lock. It does not lock; the caller does that with `lockPiece`.
+ * `nextPieceIndex` is the server's own count and must be a non-negative integer (`pieceAt` throws otherwise).
+ */
 export function checkPlacement(
   board: Board,
   seed: number,
@@ -69,6 +72,10 @@ export function checkPlacement(
 ): PlacementResult {
   if (placement.pieceIndex !== nextPieceIndex) {
     return { ok: false, reason: 'wrongPiece' };
+  }
+  // Checked before anything uses it: shapeAt turns `rotation` times, so a huge value would stall the room.
+  if (!isRotation(placement.rotation)) {
+    return { ok: false, reason: 'doesNotFit' };
   }
   const piece: ActivePiece = {
     name: pieceAt(seed, nextPieceIndex),
