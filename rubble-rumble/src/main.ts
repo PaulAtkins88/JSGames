@@ -1,4 +1,5 @@
 import { pieceShape, type ActivePiece } from '../../src/shared/blocks/piece';
+import { startLobby } from './lobby/lobby';
 import { CHARGE_COLOUR, RUBBLE_COLOUR, TETROMINO_COLOURS } from './colours';
 import { BOARD_HEIGHT, BOARD_WIDTH, type BoardCell } from './rules/cells';
 import {
@@ -214,7 +215,20 @@ function startLoop(): void {
 // #endregion
 
 // #region input
+/** True for a key press aimed at something the player types into, such as the lobby's name field. */
+function isTextField(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
 window.addEventListener('keydown', (event) => {
+  if (isTextField(event.target)) {
+    return;
+  }
   if (event.ctrlKey || event.metaKey || event.altKey) {
     return;
   }
@@ -274,3 +288,4 @@ document.addEventListener('visibilitychange', () => {
 
 syncButtons();
 render();
+startLobby();

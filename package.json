@@ -9,9 +9,10 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:rubble-server": "wrangler dev --config server/rubble-rumble/wrangler.jsonc",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p amplify",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p amplify && tsc --noEmit -p server/rubble-rumble",
     "test": "vitest run",
     "test:watch": "vitest",
     "format": "prettier --write .",
@@ -23,6 +24,7 @@
     "@aws-amplify/backend-cli": "^1.10.1",
     "@aws-sdk/client-dynamodb": "^3.1186.0",
     "@aws-sdk/lib-dynamodb": "^3.1186.0",
+    "@cloudflare/workers-types": "^5.20261207.1",
     "@types/aws-lambda": "^8.10.164",
     "@types/node": "^24.19.4",
     "aws-cdk-lib": "^2.278.0",
@@ -32,7 +34,9 @@
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.172.0",
+    "zod": "^4.6.7"
   },
   "overrides": {
     "@ardatan/relay-compiler@12": {

@@ -16,7 +16,8 @@ push to `main`: it deploys the small Amplify Gen 2 backend in [`amplify/`](ampli
 one DynamoDB table for the Tetris high scores), then builds and serves `dist/`.
 
 - **Stack:** TypeScript (strict), Vite 8 (multi-page), HTML canvas, Vitest, Prettier; Amplify Gen 2
-  (Lambda + DynamoDB) for the Tetris high scores
+  (Lambda + DynamoDB) for the Tetris high scores; a Cloudflare Worker with Durable Objects
+  (wrangler, zod) for the Rubble Rumble room server, run locally only until it is deployed (#23)
 - **Runtime / package manager:** Node 24 (`.nvmrc`) / npm
 
 ## Commands
@@ -24,9 +25,10 @@ one DynamoDB table for the Tetris high scores), then builds and serves `dist/`.
 ```bash
 npm install          # once
 npm run dev          # Vite dev server on http://localhost:5173 (catalogue, /tetris/, /snake/)
+npm run dev:rubble-server # Rubble Rumble room server (wrangler dev, local only) on ws://localhost:8787
 npm run build        # tsc --noEmit, then vite build into dist/
 npm run preview      # serve dist/ to check the production build
-npm run typecheck    # tsc --noEmit for the site, then for amplify/
+npm run typecheck    # tsc --noEmit for the site, then for amplify/ and server/rubble-rumble/
 npm test             # vitest run (game logic + catalogue)
 npm run format       # prettier --write .
 npm run format:check # prettier --check . (CI gate)
@@ -67,6 +69,17 @@ npm run verify       # format:check + typecheck + test + build: run before every
   Vite as `VITE_HIGH_SCORES_URL`; without it (plain `npm run dev`, tests) the table is empty and
   nothing is sent. **Never point local runs at the production URL.** To try the real thing, run
   `npx ampx sandbox` (your own AWS credentials, your own table) and put its URL in `.env.local`.
+- **Rubble Rumble room server** ([ADR 0003](docs/adr/0003-block-battle-hosting-and-network-model.md)).
+  [`server/rubble-rumble/`](server/rubble-rumble/) is a Cloudflare Worker with one Durable Object
+  per room, named by its join code. The page opens a WebSocket to `/rooms/new` (create) or
+  `/rooms/<CODE>` (join). The rules are pure and tested in `server/rubble-rumble/src/room/`; the
+  Worker and `RoomObject` are thin adapters (Hibernation API, the room kept in Durable Object
+  storage). The protocol (zod schemas, types inferred from them) and the join code rules live in
+  [`rubble-rumble/src/protocol/`](rubble-rumble/src/protocol/), shared by page and server. It runs
+  only under `npm run dev:rubble-server` for now: the page talks to `ws://localhost:8787` in
+  `npm run dev` and hides the lobby in a production build. **Never run `wrangler login` or
+  `wrangler deploy` from here**; the deploy is its own change (#23). The server has its own
+  `tsconfig.json` (Workers types, no DOM), which `npm run typecheck` runs.
 - **Trap: `amplify/` needs `esbuild` and `tsx`.** Amplify bundles the Lambda with the local
   `esbuild`; without it CDK falls back to Docker, which the Amplify build does not have.
 - **`overrides` in `package.json` are security patches** for packages Amplify's tools pull in. Drop

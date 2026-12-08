@@ -1,0 +1,20 @@
+// The Rubble Rumble room server: one Worker plus one Durable Object per room (ADR 0003).
+// Local only for now (`npm run dev:rubble-server`); #23 adds the deploy.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "rubble-rumble",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "RoomObject" }],
+  },
+  // The Free plan needs SQLite-backed Durable Objects.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomObject"] }],
+  "vars": {
+    // Comma-separated origins the page may connect from. Anything else gets 403.
+    "ALLOWED_ORIGINS": "http://localhost:5173",
+  },
+  "dev": {
+    "port": 8787,
+  },
+}

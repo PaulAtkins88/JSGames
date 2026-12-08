@@ -7,3 +7,6 @@ dist/
 # Amplify Gen 2 (ADR 0002)
 .amplify/
 amplify_outputs.json
+
+# Rubble Rumble room server: wrangler dev local state
+.wrangler/

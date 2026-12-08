@@ -24,6 +24,7 @@ You need Node 24 (`nvm use` reads `.nvmrc`).
 ```bash
 npm install
 npm run dev      # http://localhost:5173
+npm run dev:rubble-server   # Rubble Rumble room server on ws://localhost:8787, for the online lobby
 npm run verify   # format, typecheck, tests and build
 ```
 

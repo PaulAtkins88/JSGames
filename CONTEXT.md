@@ -67,6 +67,18 @@ in `docs/research/rubble-rumble.md`).
 **Room**: a group of 2 to 6 players who joined with the same join code and play rounds together.
 _Avoid_: lobby (the lobby is the room's screen between rounds), game, session
 
+**Join code**: the 4 characters that name a room, drawn from 32 that cannot be misread (no 0, O, 1
+or I). A **join link** is the Rubble Rumble page with `?room=CODE`.
+_Avoid_: room ID, PIN
+
+**Lobby**: the room's screen between rounds: who is in which seat, who is host, and the join code
+and link.
+_Avoid_: waiting room
+
+**Room server**: the Cloudflare Worker and the Durable Object per room in `server/rubble-rumble/`
+(ADR 0003). The Durable Object is a thin adapter over pure room rules.
+_Avoid_: backend, lobby server
+
 **Host**: the player in a room who changes its settings and starts each round.
 _Avoid_: owner, admin, moderator
 
