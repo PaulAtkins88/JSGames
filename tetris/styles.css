@@ -71,6 +71,12 @@
   box-shadow: none;
 }
 
+/* The speaker icon follows the button's aria-pressed state, which the shell sets. */
+.tetris__buttons [aria-pressed='true'] .tetris__music-off,
+.tetris__buttons [aria-pressed='false'] .tetris__music-on {
+  display: none;
+}
+
 /* Game over: dims the board and offers a restart. The shell shows both with display: block. */
 #gameOverOverlay {
   display: none;

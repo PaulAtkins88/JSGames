@@ -50,8 +50,6 @@ const gameOverOverlay = byId('gameOverOverlay', HTMLElement);
 const gameOverScreen = byId('gameOverScreen', HTMLElement);
 const highScoresModal = byId('highScoresModal', HTMLElement);
 const highScoresTable = byId('highScoresTable', HTMLTableElement);
-const speakerOn = byId('speaker-on', SVGElement);
-const speakerOff = byId('speaker-off', SVGElement);
 const musicButton = byId('musicButton', HTMLButtonElement);
 const themeSong = byId('theme-song', HTMLAudioElement);
 const clearLineSound = new Audio(clearLineUrl);
@@ -97,8 +95,6 @@ function startMusic(): void {
 function setMusicEnabled(enabled: boolean): void {
   musicEnabled = enabled;
   musicButton.setAttribute('aria-pressed', String(enabled));
-  speakerOn.style.display = enabled ? 'inline-block' : 'none';
-  speakerOff.style.display = enabled ? 'none' : 'inline-block';
   if (enabled) {
     // Only start playing once a game is under way; before that the first Start click does it.
     if (phase === 'running') {
@@ -392,7 +388,8 @@ onClick('highScoresButton', () => void showHighScores());
 onClick('closeModalButton', () => {
   highScoresModal.style.display = 'none';
 });
-onClick('musicButton', () => setMusicEnabled(!musicEnabled));
+// Not onClick: the toggle keeps focus, so a keyboard player can switch it again or tab onwards.
+musicButton.addEventListener('click', () => setMusicEnabled(!musicEnabled));
 // #endregion
 
 showScores();
