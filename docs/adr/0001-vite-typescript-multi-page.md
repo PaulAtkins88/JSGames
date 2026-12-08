@@ -28,6 +28,9 @@ Amplify runs `npm ci && npm run build` and serves `dist/`. Games keep their rule
 and their DOM in a thin `main.ts`. The prebuilt React Tetris stays in `public/` untouched until
 its source is found or it is rebuilt.
 
+**Amendment, 08/12/2026 (issue #8):** one exception. Its `index.html` wrapper carries a hand-written
+link back to the catalogue with inline styles. The built files in `assets/` stay untouched.
+
 ## Consequences
 
 - Types and unit tests now guard the game rules, and CI runs the same `npm run verify` as a developer.

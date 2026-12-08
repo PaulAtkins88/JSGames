@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Catalogue links to Pro Court Squash 3D, Neon Doom Pit and Paperclips, which open in a new tab.
 - Tag filters (Arcade, Puzzle, 3D, Multiplayer, Idle) on the catalogue.
 - Snake: WASD keys, swipe controls on phones and turning corner sprites.
+- Tetris (React) has a "Back to the arcade" link.
 
 ### Changed
 

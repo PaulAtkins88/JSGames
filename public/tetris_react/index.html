@@ -7,8 +7,48 @@
     <title>Vite + React + TS</title>
     <script type="module" crossorigin src="./assets/index-uSD48IZh.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-CPfL8zJ_.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@700&display=swap" rel="stylesheet" />
+    <style>
+      /* A copy of .pill from src/shared/arcade.css: this page is served as-is and cannot import it. */
+      .back-to-arcade {
+        display: inline-flex;
+        align-items: center;
+        box-sizing: border-box;
+        min-height: 44px;
+        padding: 0 16px;
+        font: 700 1rem 'Atkinson Hyperlegible', system-ui, sans-serif;
+        color: #f4f0ff;
+        text-decoration: none;
+        background: #07041a;
+        border: 2px solid #3a2a86;
+        border-radius: 999px;
+      }
+
+      .back-to-arcade:hover {
+        border-color: #ffd23f;
+      }
+
+      /* The dark halo keeps the yellow ring visible if the page background is light. */
+      .back-to-arcade:focus-visible {
+        outline: 3px solid #ffd23f;
+        outline-offset: 4px;
+        box-shadow: 0 0 0 10px #07041a;
+      }
+
+      /* Fixed only where the margin beside the game is wide enough. Narrower, it would cover the board on scroll. */
+      @media (min-width: 960px) {
+        .back-to-arcade {
+          position: fixed;
+          top: 12px;
+          left: 12px;
+        }
+      }
+    </style>
   </head>
   <body>
+    <a class="back-to-arcade" href="../">&larr; Back to the arcade</a>
     <div id="root"></div>
   </body>
 </html>
