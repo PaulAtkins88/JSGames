@@ -1,27 +1,46 @@
-import { pieceShape, type ActivePiece } from '../../src/shared/blocks/piece';
 import { startLobby } from './lobby/lobby';
 import { byId } from './dom';
-import { CHARGE_COLOUR, RUBBLE_COLOUR, TETROMINO_COLOURS } from './colours';
-import { BOARD_HEIGHT, BOARD_WIDTH, type BoardCell } from './rules/cells';
+import { context2d, drawBoard, drawFalling } from './boardView';
+import { decodeBoard } from './protocol/boardRows';
+import type { PlayerSummary, Seat } from './protocol/messages';
 import {
   applyAction,
   dropIntervalMs,
+  fallingPiece,
   ghostPiece,
   gravityStep,
-  SOLO_ACTIONS,
+  PLAYER_ACTIONS,
+  resync,
+  spawnNext,
   startRound,
-  type SoloAction,
-  type SoloRound,
-} from './solo';
+  type PlayerAction,
+  type PlayerRound,
+} from './playerRound';
+import { MiniBoards } from './online/miniBoards';
+import { afterLockAccepted, applyRoomVerdict, isInRound, lockMessage, opponentsInRound } from './online/onlinePlay';
+import type { RoomSession, RoundMessage } from './online/roomSession';
+import {
+  countdownLabel,
+  KNOCKED_OUT_HEADING,
+  NEXT_ROUND_TEXT,
+  RESYNC_TEXT,
+  roundOverHeading,
+  WATCHING_TEXT,
+} from './online/roundText';
 
 // #region constants and types
 const CELL_SIZE = 30;
 /** Longest time one frame may advance the game, so a hidden tab does not drop a piece many rows on return. */
 const MAX_FRAME_DELTA_MS = 250;
+/** How long "Go!" stays up once the countdown ends. */
+const GO_SHOWN_MS = 700;
 
-type Phase = 'idle' | 'running' | 'paused' | 'knockedOut';
+/** `countdown` is an online round about to start; `over` has the overlay up (knocked out, or the round is over). */
+type Phase = 'idle' | 'countdown' | 'running' | 'paused' | 'over';
+/** Whose round the board shows: a solo one, or this player's part of an online one (or its result). */
+type BoardMode = 'solo' | 'online';
 
-const KEY_ACTIONS: Readonly<Record<string, SoloAction>> = {
+const KEY_ACTIONS: Readonly<Record<string, PlayerAction>> = {
   ArrowLeft: 'left',
   ArrowRight: 'right',
   ArrowUp: 'rotateAnticlockwise',
@@ -34,22 +53,29 @@ const KEY_ACTIONS: Readonly<Record<string, SoloAction>> = {
 
 // #region DOM
 const canvas = byId('board', HTMLCanvasElement);
-const context = canvas.getContext('2d');
-if (!context) {
-  throw new Error('2D canvas is not supported');
-}
-const ctx = context;
+const ctx = context2d(canvas);
 const linesLabel = byId('lines', HTMLElement);
-const overlay = byId('knockedOutOverlay', HTMLElement);
-const knockedOutHeading = byId('knockedOutHeading', HTMLElement);
+const overlay = byId('roundOverlay', HTMLElement);
+const overlayHeading = byId('roundOverlayHeading', HTMLElement);
+const overlayDetail = byId('roundOverlayDetail', HTMLElement);
 const playAgainButton = byId('playAgainButton', HTMLButtonElement);
+const countdown = byId('countdown', HTMLElement);
+const roundStatus = byId('roundStatus', HTMLElement);
 const startButton = byId('startButton', HTMLButtonElement);
 const pauseButton = byId('pauseButton', HTMLButtonElement);
+const miniBoards = new MiniBoards(byId('opponents', HTMLElement), byId('opponentBoards', HTMLElement));
 // #endregion
 
 // #region state
 let phase: Phase = 'idle';
-let round: SoloRound | null = null;
+let mode: BoardMode = 'solo';
+let round: PlayerRound | null = null;
+/** The room whose round this page is in, from `roundStarting` until `roundOver` or leaving. */
+let online: RoomSession | null = null;
+/** True from `roundStarting` until the room state that names who is in the round. */
+let awaitingPlayers = false;
+let countdownEndsAt = 0;
+let goTimer: number | undefined;
 let accumulatedTime = 0;
 let lastTime = 0;
 let frameId: number | null = null;
@@ -60,47 +86,81 @@ function newSeed(): number {
   return crypto.getRandomValues(new Uint32Array(1))[0] ?? 0;
 }
 
-/** One start control: Start before the first round, Restart after. */
+/** Solo controls: Start before the first round, Restart after. All hidden while an online round runs. */
 function syncButtons(): void {
-  startButton.textContent = phase === 'idle' ? 'Start' : 'Restart';
-  startButton.hidden = phase === 'knockedOut';
+  startButton.textContent = phase === 'idle' || phase === 'over' ? 'Start' : 'Restart';
+  // Play again in the overlay stands in for Start after a solo knock-out.
+  startButton.hidden = online !== null || (phase === 'over' && mode === 'solo');
+  pauseButton.hidden = online !== null;
   pauseButton.textContent = phase === 'paused' ? 'Resume' : 'Pause';
-  pauseButton.disabled = phase === 'idle' || phase === 'knockedOut';
+  pauseButton.disabled = phase !== 'running' && phase !== 'paused';
 }
 
 function showLines(): void {
   linesLabel.textContent = String(round?.linesCleared ?? 0);
 }
 
-function colourOf(cell: BoardCell): string {
-  switch (cell.kind) {
-    case 'tetromino':
-      return TETROMINO_COLOURS[cell.name];
-    case 'rubble':
-      return RUBBLE_COLOUR;
-    case 'charge':
-      return CHARGE_COLOUR;
+function say(text: string): void {
+  roundStatus.textContent = text;
+}
+
+/** Updates the countdown only when its text changes, so the live region reads each number once. */
+function showCountdown(text: string): void {
+  if (countdown.textContent !== text) {
+    countdown.textContent = text;
   }
+}
+
+function showOverlay(heading: string, detail: string): void {
+  overlayHeading.textContent = heading;
+  overlayDetail.textContent = detail;
+  overlayDetail.hidden = detail === '';
+  playAgainButton.hidden = mode !== 'solo';
+  overlay.hidden = false;
+  // Focus the heading, not Play again: a button activates on keyup, so the Space that knocked
+  // the player out would otherwise start a new round at once. The next Tab reaches Play again.
+  overlayHeading.focus();
+}
+
+/** Clears what an online round left on the board: the overlay, countdown, status and mini boards. */
+function clearRoundExtras(): void {
+  window.clearTimeout(goTimer);
+  overlay.hidden = true;
+  showCountdown('');
+  say('');
+  miniBoards.clear();
 }
 // #endregion
 
 // #region game flow
-function setRound(next: SoloRound): void {
+function setRound(next: PlayerRound): void {
   round = next;
   showLines();
-  if (next.status === 'knockedOut') {
-    phase = 'knockedOut';
-    overlay.hidden = false;
+  if (next.state.kind === 'knockedOut' && phase !== 'over') {
+    phase = 'over';
+    showOverlay(KNOCKED_OUT_HEADING, mode === 'online' ? WATCHING_TEXT : '');
     syncButtons();
-    // Focus the heading, not Play again: a button activates on keyup, so the Space that knocked
-    // the player out would otherwise start a new round at once. The next Tab reaches Play again.
-    knockedOutHeading.focus();
   }
 }
 
-function act(action: SoloAction): void {
+/**
+ * Takes the round after an action or gravity step. A new lock spawns the next piece at once in solo
+ * play; online, it is sent to the room server and the next piece waits for the reply.
+ */
+function advance(next: PlayerRound): void {
+  const isNewLock = next !== round && next.state.kind === 'locked';
+  if (isNewLock && online !== null) {
+    const message = lockMessage(next);
+    if (message !== null) {
+      online.send(message);
+    }
+  }
+  setRound(isNewLock && online === null ? spawnNext(next) : next);
+}
+
+function act(action: PlayerAction): void {
   if (phase === 'running' && round) {
-    setRound(applyAction(round, action));
+    advance(applyAction(round, action));
     if (action === 'hardDrop') {
       // The next piece gets a full gravity interval, rather than what was left of the last one.
       accumulatedTime = 0;
@@ -109,7 +169,11 @@ function act(action: SoloAction): void {
 }
 
 function startNewRound(): void {
-  overlay.hidden = true;
+  if (online !== null) {
+    return;
+  }
+  clearRoundExtras();
+  mode = 'solo';
   accumulatedTime = 0;
   phase = 'running';
   setRound(startRound(newSeed()));
@@ -121,6 +185,9 @@ function startNewRound(): void {
 }
 
 function togglePause(): void {
+  if (online !== null) {
+    return;
+  }
   if (phase === 'running') {
     phase = 'paused';
   } else if (phase === 'paused') {
@@ -131,68 +198,139 @@ function togglePause(): void {
 }
 // #endregion
 
-// #region rendering and loop
-function fillCell(row: number, col: number): void {
-  ctx.fillRect(col * CELL_SIZE, row * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+// #region online round
+/** `roundStarting`: a fresh board from the round's seed, replacing any solo round, after a countdown. */
+function beginOnlineRound(session: RoomSession, seed: number, countdownMs: number): void {
+  clearRoundExtras();
+  online = session;
+  mode = 'online';
+  awaitingPlayers = true;
+  // A lobby button keeps focus after a click, and Space on a button is not a hard drop.
+  if (document.activeElement instanceof HTMLButtonElement) {
+    document.activeElement.blur();
+  }
+  accumulatedTime = 0;
+  phase = 'countdown';
+  countdownEndsAt = performance.now() + countdownMs;
+  showCountdown(countdownLabel(countdownMs));
+  setRound(startRound(seed));
+  syncButtons();
+  startLoop();
 }
 
-function forEachSquare(piece: ActivePiece, visit: (row: number, col: number) => void): void {
-  for (const [r, shapeRow] of pieceShape(piece).entries()) {
-    for (const [c, filled] of shapeRow.entries()) {
-      if (filled === 1) {
-        visit(piece.row + r, piece.col + c);
-      }
-    }
+function tickCountdown(now: number): void {
+  const remaining = countdownEndsAt - now;
+  showCountdown(countdownLabel(remaining));
+  if (remaining <= 0) {
+    phase = 'running';
+    accumulatedTime = 0;
+    goTimer = window.setTimeout(() => showCountdown(''), GO_SHOWN_MS);
+    syncButtons();
   }
 }
 
-function render(): void {
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = '#222';
-  ctx.lineWidth = 1;
-  for (let r = 0; r < BOARD_HEIGHT; r++) {
-    for (let c = 0; c < BOARD_WIDTH; c++) {
-      ctx.strokeRect(c * CELL_SIZE + 0.5, r * CELL_SIZE + 0.5, CELL_SIZE - 1, CELL_SIZE - 1);
-      const cell = round?.board[r]?.[c];
-      if (cell) {
-        ctx.fillStyle = colourOf(cell);
-        fillCell(r, c);
-      }
+/** A room state during the round: who is in it (the mini boards, once), who is out, and whether we are. */
+function followRoom(players: readonly PlayerSummary[], mySeat: Seat | null): void {
+  if (awaitingPlayers) {
+    miniBoards.show(opponentsInRound(players, mySeat));
+    awaitingPlayers = false;
+  }
+  miniBoards.markOut(players);
+  if (round) {
+    setRound(applyRoomVerdict(round, isInRound(players, mySeat)));
+  }
+}
+
+function endOnlineRound(heading: string): void {
+  online = null;
+  phase = 'over';
+  window.clearTimeout(goTimer);
+  showCountdown('');
+  showOverlay(heading, NEXT_ROUND_TEXT);
+  syncButtons();
+}
+
+function onRoundMessage(message: RoundMessage, session: RoomSession): void {
+  if (message.type === 'roundStarting') {
+    beginOnlineRound(session, message.seed, message.countdownMs);
+  } else if (online === session) {
+    switch (message.type) {
+      case 'roomState':
+        if (message.phase === 'playing') {
+          followRoom(message.players, session.seat);
+        }
+        break;
+      case 'lockAccepted':
+        if (round) {
+          setRound(afterLockAccepted(round, message.pieceIndex));
+        }
+        break;
+      case 'lockRejected':
+        if (round) {
+          setRound(resync(round, decodeBoard(message.board), message.pieceIndex));
+          say(RESYNC_TEXT);
+        }
+        break;
+      case 'boardChanged':
+        miniBoards.draw(message.seat, decodeBoard(message.board));
+        break;
+      case 'roundOver':
+        endOnlineRound(roundOverHeading(message.winner, session.seat, session.room?.players ?? []));
+        break;
     }
   }
-  if (!round?.piece) {
+  render();
+}
+
+/** Leaving the room (or losing it) ends online play: the board goes back to solo idle. A solo round carries on. */
+function onLeaveRoom(): void {
+  online = null;
+  if (mode === 'solo') {
     return;
   }
-  const colour = TETROMINO_COLOURS[round.piece.name];
-  const ghost = ghostPiece(round);
-  if (ghost) {
-    ctx.strokeStyle = colour;
-    ctx.lineWidth = 2;
-    forEachSquare(ghost, (r, c) => {
-      ctx.strokeRect(c * CELL_SIZE + 2, r * CELL_SIZE + 2, CELL_SIZE - 4, CELL_SIZE - 4);
-    });
+  clearRoundExtras();
+  mode = 'solo';
+  phase = 'idle';
+  round = null;
+  showLines();
+  syncButtons();
+  render();
+}
+// #endregion
+
+// #region rendering and loop
+function render(): void {
+  drawBoard(ctx, round?.board ?? null, CELL_SIZE);
+  const piece = round ? fallingPiece(round) : null;
+  if (round && piece) {
+    drawFalling(ctx, piece, ghostPiece(round), CELL_SIZE);
   }
-  ctx.fillStyle = colour;
-  forEachSquare(round.piece, fillCell);
 }
 
 function frame(): void {
   frameId = null;
-  if (phase !== 'running' || !round) {
-    return;
-  }
   const now = performance.now();
-  accumulatedTime += Math.min(now - lastTime, MAX_FRAME_DELTA_MS);
+  if (phase === 'countdown') {
+    tickCountdown(now);
+  } else if (phase === 'running' && round) {
+    accumulatedTime += Math.min(now - lastTime, MAX_FRAME_DELTA_MS);
+    if (round.state.kind !== 'falling') {
+      // Waiting for the room server's reply to a lock: the next piece gets a full gravity interval.
+      accumulatedTime = 0;
+    }
+    while (
+      phase === 'running' &&
+      round.state.kind === 'falling' &&
+      accumulatedTime >= dropIntervalMs(round.linesCleared)
+    ) {
+      accumulatedTime -= dropIntervalMs(round.linesCleared);
+      advance(gravityStep(round));
+    }
+  }
   lastTime = now;
 
-  while (phase === 'running' && round && accumulatedTime >= dropIntervalMs(round.linesCleared)) {
-    accumulatedTime -= dropIntervalMs(round.linesCleared);
-    setRound(gravityStep(round));
-  }
-
   render();
-  if (phase === 'running') {
+  if (phase === 'running' || phase === 'countdown') {
     frameId = requestAnimationFrame(frame);
   }
 }
@@ -230,14 +368,14 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   if (event.key === 'p' || event.key === 'P') {
-    if (phase === 'running' || phase === 'paused') {
+    if ((phase === 'running' || phase === 'paused') && online === null) {
       togglePause();
       event.preventDefault();
     }
     return;
   }
   const action = KEY_ACTIONS[event.key];
-  if (phase !== 'running' || action === undefined) {
+  if (action === undefined || (phase !== 'running' && phase !== 'countdown')) {
     return;
   }
   act(action);
@@ -258,12 +396,12 @@ onClick(startButton, startNewRound);
 onClick(playAgainButton, startNewRound);
 onClick(pauseButton, togglePause);
 
-const isSoloAction = (value: string | undefined): value is SoloAction =>
-  SOLO_ACTIONS.some((action) => action === value);
+const isPlayerAction = (value: string | undefined): value is PlayerAction =>
+  PLAYER_ACTIONS.some((action) => action === value);
 
 for (const key of document.querySelectorAll<HTMLButtonElement>('.rubble__key')) {
   const action = key.dataset['action'];
-  if (!isSoloAction(action)) {
+  if (!isPlayerAction(action)) {
     throw new Error(`Touch key has no valid action: ${String(action)}`);
   }
   onClick(key, () => {
@@ -272,8 +410,9 @@ for (const key of document.querySelectorAll<HTMLButtonElement>('.rubble__key')) 
   });
 }
 
+// A hidden tab pauses a solo round only: an online round goes on without this player.
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && phase === 'running') {
+  if (document.hidden && phase === 'running' && online === null) {
     togglePause();
   }
 });
@@ -281,4 +420,4 @@ document.addEventListener('visibilitychange', () => {
 
 syncButtons();
 render();
-startLobby();
+startLobby({ onRoundMessage, onLeaveRoom });

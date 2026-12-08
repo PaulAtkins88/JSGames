@@ -15,7 +15,7 @@ describe('lockAndClear', () => {
 
   it('clears the rows the piece completes and drops the rest', () => {
     // Bottom two rows full except columns 0 and 1; an O fills the gap.
-    const gapRow: BoardCell[] = [null, null, ...Array<BoardCell>(8).fill(rubble)];
+    const gapRow: (BoardCell | null)[] = [null, null, ...Array<BoardCell>(8).fill(rubble)];
     const board: Board = [...createBoard().slice(0, 17), [rubble, ...Array<null>(9).fill(null)], gapRow, gapRow];
     const result = lockAndClear(board, { name: 'O', rotation: 0, row: 18, col: 0 });
     expect(result.linesCleared).toBe(2);

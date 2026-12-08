@@ -12,7 +12,7 @@
     "dev:rubble-server": "wrangler dev --config server/rubble-rumble/wrangler.jsonc",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p amplify && tsc --noEmit -p server/rubble-rumble",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p amplify && tsc --noEmit -p server/rubble-rumble && tsc --noEmit -p server/rubble-rumble/test",
     "test": "vitest run",
     "test:watch": "vitest",
     "format": "prettier --write .",

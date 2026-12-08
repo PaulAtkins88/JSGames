@@ -6,6 +6,8 @@ export interface RoomClientHandlers {
 }
 
 export interface RoomClient {
+  /** Sends a message once the socket is open. Anything sent before then, or after it closes, is dropped. */
+  readonly send: (message: ClientMessage) => void;
   /** Closes the socket. No close handler is called for a close you asked for. */
   readonly close: () => void;
 }
@@ -32,6 +34,11 @@ export function openRoom(url: string, firstMessage: ClientMessage, handlers: Roo
   });
 
   return {
+    send: (message) => {
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(encodeMessage(message));
+      }
+    },
     close: () => {
       closedByUs = true;
       socket.close();

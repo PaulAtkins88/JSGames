@@ -1,5 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { createRoom, joinRoom, keepSeats, leaveRoom, roomStateMessage, type Room } from './room';
+import type { Seat } from '../../../../rubble-rumble/src/protocol/messages';
+import {
+  createRoom,
+  joinRoom,
+  keepSeats,
+  leaveRoom,
+  lockInRound,
+  roomStateMessage,
+  setReady,
+  startRound,
+  type LockOutcome,
+  type Room,
+} from './room';
+import { startRound as startRoundOf } from './round';
+import { dropAtSpawn } from './spawnDrops';
+
+const SEED = 777;
+const player = (seat: Seat, name: string, extra: { ready?: boolean; tally?: number } = {}) => ({
+  seat,
+  name,
+  ready: false,
+  tally: 0,
+  ...extra,
+});
 
 const seatOrThrow = (room: Room, name: string): Room => {
   const outcome = joinRoom(room, name);
@@ -14,7 +37,7 @@ const roomOf = (...names: string[]): Room => {
   return rest.reduce(seatOrThrow, createRoom('ABCD', first));
 };
 
-const leftOrThrow = (room: Room, seat: 1 | 2 | 3 | 4 | 5 | 6): Room => {
+const leftOrThrow = (room: Room, seat: Seat): Room => {
   const outcome = leaveRoom(room, seat);
   if (outcome.type !== 'left') {
     throw new Error('expected the room to stay open');
@@ -24,7 +47,12 @@ const leftOrThrow = (room: Room, seat: 1 | 2 | 3 | 4 | 5 | 6): Room => {
 
 describe('createRoom', () => {
   it('seats the creator in seat 1 as host', () => {
-    expect(createRoom('ABCD', 'Paul')).toEqual({ code: 'ABCD', hostSeat: 1, players: [{ seat: 1, name: 'Paul' }] });
+    expect(createRoom('ABCD', 'Paul')).toEqual({
+      code: 'ABCD',
+      hostSeat: 1,
+      players: [player(1, 'Paul')],
+      round: null,
+    });
   });
 });
 
@@ -38,11 +66,8 @@ describe('joinRoom', () => {
       room: {
         code: 'ABCD',
         hostSeat: 1,
-        players: [
-          { seat: 1, name: 'A' },
-          { seat: 2, name: 'D' },
-          { seat: 3, name: 'C' },
-        ],
+        players: [player(1, 'A'), player(2, 'D'), player(3, 'C')],
+        round: null,
       },
     });
   });
@@ -65,10 +90,8 @@ describe('leaveRoom', () => {
     expect(leftOrThrow(roomOf('A', 'B', 'C'), 2)).toEqual({
       code: 'ABCD',
       hostSeat: 1,
-      players: [
-        { seat: 1, name: 'A' },
-        { seat: 3, name: 'C' },
-      ],
+      players: [player(1, 'A'), player(3, 'C')],
+      round: null,
     });
   });
 
@@ -90,7 +113,7 @@ describe('leaveRoom', () => {
 
   it('changes nothing for a free seat', () => {
     const room = roomOf('A', 'B');
-    expect(leaveRoom(room, 5)).toEqual({ type: 'left', room });
+    expect(leaveRoom(room, 5)).toEqual({ type: 'left', room, roundEnd: null });
   });
 });
 
@@ -99,7 +122,8 @@ describe('keepSeats', () => {
     expect(keepSeats(roomOf('A', 'B', 'C'), new Set([3] as const))).toEqual({
       code: 'ABCD',
       hostSeat: 3,
-      players: [{ seat: 3, name: 'C' }],
+      players: [player(3, 'C')],
+      round: null,
     });
   });
 
@@ -113,16 +137,184 @@ describe('keepSeats', () => {
   });
 });
 
+/** A room of the named players, all ready, with a round started by the host. */
+const playingRoom = (...names: string[]): Room => {
+  let room = roomOf(...names);
+  for (const { seat } of room.players) {
+    room = setReady(room, seat, true);
+  }
+  const started = startRound(room, 1, SEED);
+  if (started.type !== 'started') {
+    throw new Error('expected the round to start');
+  }
+  return started.room;
+};
+
+/** Hard-drops seat's pieces at spawn until they are knocked out, returning the final outcome. */
+const topOut = (start: Room, seat: Seat): Extract<LockOutcome, { type: 'accepted' }> => {
+  let room = start;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const board = room.round?.players.find((candidate) => candidate.seat === seat);
+    const placement = board && dropAtSpawn(board.board, SEED, board.nextPieceIndex);
+    if (!placement) {
+      throw new Error('seat is not in the round');
+    }
+    const outcome = lockInRound(room, seat, placement);
+    if (outcome.type !== 'accepted') {
+      throw new Error(`expected accepted, got ${outcome.type}`);
+    }
+    if (outcome.knockedOut) {
+      return outcome;
+    }
+    room = outcome.room;
+  }
+  throw new Error('never knocked out');
+};
+
+describe('setReady', () => {
+  it('marks one player ready and back, in any phase', () => {
+    const room = setReady(roomOf('A', 'B'), 2, true);
+    expect(room.players.map((candidate) => candidate.ready)).toEqual([false, true]);
+    expect(setReady(room, 2, false).players.map((candidate) => candidate.ready)).toEqual([false, false]);
+    const playing = setReady(playingRoom('A', 'B'), 1, true);
+    expect(playing.players[0]?.ready).toBe(true);
+  });
+});
+
+describe('startRound', () => {
+  const readyRoom = (...names: string[]): Room =>
+    roomOf(...names).players.reduce((room, { seat }) => setReady(room, seat, true), roomOf(...names));
+
+  it('refuses a seat that is not the host with notHost', () => {
+    expect(startRound(readyRoom('A', 'B'), 2, SEED)).toEqual({ type: 'refused', code: 'notHost' });
+  });
+
+  it('refuses a lone player with cannotStart', () => {
+    expect(startRound(readyRoom('A'), 1, SEED)).toEqual({ type: 'refused', code: 'cannotStart' });
+  });
+
+  it('refuses while someone is not ready, the host included', () => {
+    expect(startRound(setReady(readyRoom('A', 'B'), 2, false), 1, SEED)).toEqual({
+      type: 'refused',
+      code: 'cannotStart',
+    });
+    expect(startRound(setReady(readyRoom('A', 'B'), 1, false), 1, SEED)).toEqual({
+      type: 'refused',
+      code: 'cannotStart',
+    });
+  });
+
+  it('refuses in the middle of a round', () => {
+    const playing = playingRoom('A', 'B');
+    const ready = playing.players.reduce((room, { seat }) => setReady(room, seat, true), playing);
+    expect(startRound(ready, 1, SEED)).toEqual({ type: 'refused', code: 'cannotStart' });
+  });
+
+  it('puts every player in the round and clears the ready flags', () => {
+    const started = startRound(readyRoom('A', 'B', 'C'), 1, SEED);
+    if (started.type !== 'started') {
+      throw new Error('expected the round to start');
+    }
+    expect(started.room.players.map((candidate) => candidate.ready)).toEqual([false, false, false]);
+    expect(started.room.round?.seed).toBe(SEED);
+    expect(started.room.round?.players.map((candidate) => candidate.seat)).toEqual([1, 2, 3]);
+  });
+});
+
+describe('a round in a room', () => {
+  it('leaves a late joiner seated but out of the round', () => {
+    const joined = joinRoom(playingRoom('A', 'B'), 'Late');
+    if (joined.type !== 'seated') {
+      throw new Error('expected a seat');
+    }
+    const message = roomStateMessage(joined.room);
+    expect(message.players.map((candidate) => candidate.inRound)).toEqual([true, true, false]);
+    expect(joined.room.round?.players).toHaveLength(2);
+  });
+
+  it('ignores a lock when there is no round or the seat is not in it', () => {
+    const room = roomOf('A', 'B');
+    expect(lockInRound(room, 1, { pieceIndex: 0, rotation: 0, row: 0, col: 0 })).toEqual({ type: 'ignored' });
+    const playing = playingRoom('A', 'B');
+    const joined = joinRoom(playing, 'Late');
+    if (joined.type !== 'seated') {
+      throw new Error('expected a seat');
+    }
+    expect(lockInRound(joined.room, joined.seat, { pieceIndex: 0, rotation: 0, row: 0, col: 0 })).toEqual({
+      type: 'ignored',
+    });
+  });
+
+  it('ends the round with the other player as winner when one of two is knocked out', () => {
+    const outcome = topOut(playingRoom('A', 'B'), 2);
+    expect(outcome.roundEnd).toEqual({ winner: 1 });
+    expect(outcome.room.round).toBeNull();
+    expect(outcome.room.players.map((candidate) => candidate.tally)).toEqual([1, 0]);
+    expect(roomStateMessage(outcome.room).phase).toBe('lobby');
+  });
+
+  it('goes on when one of three is knocked out', () => {
+    const outcome = topOut(playingRoom('A', 'B', 'C'), 2);
+    expect(outcome.roundEnd).toBeNull();
+    expect(outcome.room.round?.players.map((candidate) => candidate.seat)).toEqual([1, 3]);
+    const message = roomStateMessage(outcome.room);
+    expect(message.phase).toBe('playing');
+    expect(message.players.map((candidate) => candidate.inRound)).toEqual([true, false, true]);
+  });
+
+  it('counts leaving as being knocked out, handing the win to the last one', () => {
+    const outcome = leaveRoom(playingRoom('A', 'B'), 1);
+    if (outcome.type !== 'left') {
+      throw new Error('expected the room to stay open');
+    }
+    expect(outcome.roundEnd).toEqual({ winner: 2 });
+    expect(outcome.room.round).toBeNull();
+    expect(outcome.room.hostSeat).toBe(2);
+    expect(outcome.room.players).toEqual([player(2, 'B', { tally: 1 })]);
+  });
+
+  it('keeps a three-player round going when one leaves', () => {
+    const outcome = leaveRoom(playingRoom('A', 'B', 'C'), 3);
+    expect(outcome).toMatchObject({ type: 'left', roundEnd: null });
+  });
+
+  it('still hands the win to the last player in the round when a late joiner is seated', () => {
+    const joined = joinRoom(playingRoom('A', 'B'), 'Late');
+    if (joined.type !== 'seated') {
+      throw new Error('expected a seat');
+    }
+    const afterFirst = leaveRoom(joined.room, 1);
+    expect(afterFirst).toMatchObject({ type: 'left', roundEnd: { winner: 2 } });
+  });
+
+  it('ends a round with no winner when the last player in it leaves', () => {
+    const lone: Room = { ...roomOf('A', 'B'), round: startRoundOf(SEED, [1]) };
+    const outcome = leaveRoom(lone, 1);
+    expect(outcome).toMatchObject({ type: 'left', roundEnd: { winner: null } });
+    if (outcome.type === 'left') {
+      expect(outcome.room.round).toBeNull();
+      expect(outcome.room.players.map((candidate) => candidate.tally)).toEqual([0]);
+    }
+  });
+});
+
 describe('roomStateMessage', () => {
   it('describes the room', () => {
     expect(roomStateMessage(roomOf('A', 'B'))).toEqual({
       type: 'roomState',
       roomCode: 'ABCD',
       hostSeat: 1,
+      phase: 'lobby',
       players: [
-        { seat: 1, name: 'A' },
-        { seat: 2, name: 'B' },
+        { ...player(1, 'A'), inRound: false },
+        { ...player(2, 'B'), inRound: false },
       ],
     });
+  });
+
+  it('shows the playing phase and who is in the round', () => {
+    const message = roomStateMessage(playingRoom('A', 'B'));
+    expect(message.phase).toBe('playing');
+    expect(message.players.map((candidate) => candidate.inRound)).toEqual([true, true]);
   });
 });
