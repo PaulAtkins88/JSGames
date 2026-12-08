@@ -1,26 +1,43 @@
 # Tetris Game
 
-This is a simple implementation of the classic Tetris game, built with HTML, CSS, and JavaScript.
+A browser implementation of classic Tetris, written in TypeScript and built with Vite as part of the JSGames catalogue.
 
 ## Features
 
-- Classic Tetris gameplay
-- Score tracking
-- Next piece preview
-- Start, pause, and reset buttons
+- Classic Tetris gameplay with a next piece preview
+- Score tracking, with a best score saved in your browser
+- Online high score table
+- Pieces speed up as your score rises
+- Start, pause and reset buttons, plus theme music with a mute toggle
+- Keyboard and touch (swipe) controls
 
-## How to Play
+## How to play
 
-1. Click the "Start" button to start the game.
-2. Use the arrow keys to move the Tetrominoes. The left and right arrow keys move the Tetromino left and right, the down arrow key moves the Tetromino down, and the up arrow key rotates the Tetromino.
-3. The game is over when the Tetrominoes reach the top of the grid.
-4. Click the "Pause" button to pause the game, and click it again to resume.
-5. Click the "Reset" button to reset the game.
+1. Click Start to begin a game. The theme music starts on your first click.
+2. Control the falling piece:
+   - Left / Right arrow: move sideways
+   - Down arrow: soft drop
+   - Up arrow: rotate
+   - Space: hard drop
+   - Touch: swipe left or right to move, swipe down to soft drop, swipe up to rotate
+3. Fill a whole row to clear it. Clearing several rows at once scores more (50, 100, 200 or 400 points).
+4. The game ends when a new piece has no room to appear. If you beat the top score you can enter your name.
+5. Pause stops and resumes the game. Reset and Restart both begin a fresh game.
+
+## Development
+
+From the repository root:
+
+- `npm run dev` serves the catalogue and games with hot reload
+- `npm test` runs the unit tests
+- `npm run verify` runs formatting, type checking, tests and a build
+
+Pure game logic (grid, tetrominoes, scoring) lives in `src/` with no DOM access and is covered by Vitest tests. `src/main.ts` wires it to the canvas, audio and input, and `src/datastore.ts` handles high scores in S3.
 
 ## Acknowledgements
 
-This game was created by Paul Atkins, with assistance from [GitHub Copilot](https://copilot.github.com/).
+Created by Paul Atkins, with assistance from [GitHub Copilot](https://copilot.github.com/). Audio from [Boom Pack 1](https://opengameart.org/content/boom-pack-1) by dklon.
 
-## License
+## Licence
 
-This project is open source and available under the [MIT License](LICENSE).
+This project is open source and available under the [MIT Licence](LICENSE).
