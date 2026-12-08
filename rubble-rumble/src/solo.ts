@@ -25,7 +25,15 @@ export interface SoloRound {
   readonly status: RoundStatus;
 }
 
-export type SoloAction = 'left' | 'right' | 'softDrop' | 'rotateClockwise' | 'rotateAnticlockwise' | 'hardDrop';
+export const SOLO_ACTIONS = [
+  'left',
+  'right',
+  'softDrop',
+  'rotateClockwise',
+  'rotateAnticlockwise',
+  'hardDrop',
+] as const;
+export type SoloAction = (typeof SOLO_ACTIONS)[number];
 
 /** Gravity rate: these are numbers to tune after playtests. */
 export const BASE_DROP_INTERVAL_MS = 1000;

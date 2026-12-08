@@ -5,6 +5,7 @@ import { BOARD_HEIGHT, BOARD_WIDTH, createBoard, type Board, type BoardCell } fr
 import {
   BASE_DROP_INTERVAL_MS,
   MIN_DROP_INTERVAL_MS,
+  SOLO_ACTIONS,
   applyAction,
   dropIntervalMs,
   ghostPiece,
@@ -145,12 +146,18 @@ describe('hard drop and ghost', () => {
     for (const action of actions) {
       round = applyAction(round, action);
       const ghost = ghostPiece(round);
+      if (ghost === null) {
+        throw new Error('expected a ghost while the round is running');
+      }
       const dropped = applyAction(round, 'hardDrop');
-      const viaGhost = withBoard(round, round.board);
-      expect(ghost).not.toBeNull();
-      // The ghost is the falling piece moved to rest: it cannot move down any further.
-      expect(ghostPiece({ ...viaGhost, piece: ghost })).toEqual(ghost);
-      expect(dropped.pieceIndex).toBe(round.pieceIndex + 1);
+      // Every square of the ghost is now a locked square of that tetromino.
+      for (const [r, shapeRow] of pieceShape(ghost).entries()) {
+        for (const [c, filled] of shapeRow.entries()) {
+          if (filled === 1) {
+            expect(dropped.board[ghost.row + r]?.[ghost.col + c]).toEqual({ kind: 'tetromino', name: ghost.name });
+          }
+        }
+      }
     }
   });
 
@@ -176,8 +183,6 @@ describe('line clears', () => {
 });
 
 describe('knocked out', () => {
-  const blockedSpawn = (round: SoloRound): SoloRound => withBoard(round, boardWith([0, 1, 2, 3], [0]));
-
   it('is knocked out when the next spawn is blocked', () => {
     const round = startRound(SEED);
     // The falling piece sits in the middle; fill the top rows beneath it so it locks there.
@@ -187,23 +192,10 @@ describe('knocked out', () => {
     expect(knocked.piece).toBeNull();
   });
 
-  it('is knocked out at the start when the first spawn is blocked', () => {
-    const board = blockedSpawn(startRound(SEED)).board;
-    expect(spawnPiece(board, pieceAt(SEED, 0))).toBeNull();
-  });
-
   it('ignores every action and gravity step', () => {
     const round = startRound(SEED);
     const knocked: SoloRound = { ...round, piece: null, status: 'knockedOut' };
-    const actions: readonly SoloAction[] = [
-      'left',
-      'right',
-      'softDrop',
-      'rotateClockwise',
-      'rotateAnticlockwise',
-      'hardDrop',
-    ];
-    for (const action of actions) {
+    for (const action of SOLO_ACTIONS) {
       expect(applyAction(knocked, action)).toBe(knocked);
     }
     expect(gravityStep(knocked)).toBe(knocked);

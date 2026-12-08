@@ -6,6 +6,7 @@ import {
   dropIntervalMs,
   ghostPiece,
   gravityStep,
+  SOLO_ACTIONS,
   startRound,
   type SoloAction,
   type SoloRound,
@@ -70,7 +71,6 @@ function syncButtons(): void {
   startButton.textContent = phase === 'idle' ? 'Start' : 'Restart';
   startButton.hidden = phase === 'knockedOut';
   pauseButton.textContent = phase === 'paused' ? 'Resume' : 'Pause';
-  pauseButton.setAttribute('aria-pressed', String(phase === 'paused'));
   pauseButton.disabled = phase === 'idle' || phase === 'knockedOut';
 }
 
@@ -107,6 +107,10 @@ function setRound(next: SoloRound): void {
 function act(action: SoloAction): void {
   if (phase === 'running' && round) {
     setRound(applyAction(round, action));
+    if (action === 'hardDrop') {
+      // The next piece gets a full gravity interval, rather than what was left of the last one.
+      accumulatedTime = 0;
+    }
   }
 }
 
@@ -214,6 +218,10 @@ window.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) {
     return;
   }
+  // A keyboard player who tabbed to a button and pressed Space means the button, not a hard drop.
+  if (event.key === ' ' && event.target instanceof HTMLButtonElement) {
+    return;
+  }
   if (event.key === 'p' || event.key === 'P') {
     if (phase === 'running' || phase === 'paused') {
       togglePause();
@@ -244,7 +252,7 @@ onClick(playAgainButton, startNewRound);
 onClick(pauseButton, togglePause);
 
 const isSoloAction = (value: string | undefined): value is SoloAction =>
-  value !== undefined && Object.values(KEY_ACTIONS).some((action) => action === value);
+  SOLO_ACTIONS.some((action) => action === value);
 
 for (const key of document.querySelectorAll<HTMLButtonElement>('.rubble__key')) {
   const action = key.dataset['action'];

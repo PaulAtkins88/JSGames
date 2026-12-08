@@ -26,13 +26,13 @@
   padding: clamp(8px, 2vw, 12px);
 }
 
-/* The board keeps its 1:2 shape and shrinks to fit a narrow or a short window. */
+/* The board keeps its 1:2 shape and shrinks to fit a narrow or a short window. Only the width is
+   set, and the height follows from the aspect ratio, so the squares never stretch. */
 #board {
+  --board-free-height: calc(100dvh - 250px);
   display: block;
-  width: auto;
-  height: min(600px, calc(100dvh - 250px));
-  min-height: 240px;
-  max-width: calc(100vw - 196px);
+  width: max(120px, min(300px, calc(100vw - 196px), calc(var(--board-free-height) / 2)));
+  height: auto;
   aspect-ratio: 1 / 2;
   border-radius: 6px;
   touch-action: none;
@@ -101,6 +101,6 @@
   }
 
   #board {
-    height: min(600px, calc(100dvh - 330px));
+    --board-free-height: calc(100dvh - 330px);
   }
 }
