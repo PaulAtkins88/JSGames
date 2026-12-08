@@ -1,12 +1,27 @@
 @import '../src/shared/arcade.css';
 
-/* Rubble Rumble layout: the board with the touch pad under it, and the readouts beside it. */
+/* Rubble Rumble layout: the board with the touch pad under it, and the readouts beside it. During
+   an online round the opponents' mini boards sit beside the cabinet, or under it on a narrow screen. */
 .rubble {
   max-width: 640px;
 }
 
+.rubble:has(.rubble__opponents:not([hidden])) {
+  max-width: 1140px;
+}
+
+.rubble__arena {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: start;
+  gap: 20px;
+}
+
 .rubble__cabinet {
   --accent: var(--pink);
+  flex: 0 1 616px;
+  min-width: 0;
   display: grid;
   grid-template-columns: auto minmax(104px, 200px);
   justify-content: center;
@@ -72,8 +87,37 @@
 
 .rubble__overlay h2 {
   margin: 0;
+  padding-inline: 12px;
   font: 400 clamp(0.8rem, 4vw, 1.1rem) / 1.5 var(--pixel);
+  text-align: center;
   color: var(--yellow);
+}
+
+.rubble__overlay p {
+  margin: 0;
+  padding-inline: 12px;
+  text-align: center;
+}
+
+/* The countdown before an online round, over the board. Empty (and invisible) the rest of the time. */
+.rubble__countdown {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  pointer-events: none;
+  font: 400 clamp(2rem, 12vw, 4rem) / 1 var(--pixel);
+  color: var(--yellow);
+  text-shadow: 4px 4px 0 var(--void);
+}
+
+.rubble__round-status {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 /* The heading takes focus only so the next Tab reaches Play again; it is not a control. */
@@ -95,6 +139,80 @@
   font-size: 1.25rem;
 }
 
+/* Mini boards: one small screen per opponent, dimmed and labelled Out once they are knocked out. */
+.rubble__opponents {
+  --accent: var(--cyan);
+  flex: 1 1 300px;
+  max-width: 616px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: clamp(12px, 3vw, 20px);
+}
+
+.rubble__opponents[hidden] {
+  display: none;
+}
+
+.rubble__minis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rubble__mini {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rubble__mini-screen {
+  width: 100%;
+  max-width: 132px;
+  padding: 6px;
+  border-radius: 10px;
+}
+
+.rubble__mini canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 2;
+  border-radius: 4px;
+}
+
+.rubble__mini-name {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  font-weight: 700;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.rubble__mini-out {
+  display: none;
+  font: 400 0.6rem var(--pixel);
+  color: var(--red);
+}
+
+.rubble__mini--out .rubble__mini-out {
+  display: inline;
+}
+
+.rubble__mini--out .rubble__mini-screen {
+  opacity: 0.4;
+}
+
 @media (pointer: coarse), (max-width: 700px) {
   .rubble__pad {
     display: grid;
@@ -105,13 +223,31 @@
   }
 }
 
+/* Up to 5 opponents in one row under the cabinet on a phone. */
+@media (max-width: 700px) {
+  .rubble__minis {
+    grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+    gap: 8px;
+  }
+
+  .rubble__mini-screen {
+    padding: 3px;
+    border-radius: 6px;
+  }
+
+  .rubble__mini-name {
+    font-size: 0.8rem;
+  }
+}
+
 /* Lobby: the name and join form, then the room with its players. Layout only. */
 .rubble__lobby {
   --accent: var(--cyan);
   display: flex;
   flex-direction: column;
   gap: 14px;
-  margin-top: 28px;
+  max-width: 616px;
+  margin: 28px auto 0;
   padding: clamp(12px, 3vw, 20px);
 }
 
@@ -120,7 +256,7 @@
   display: none;
 }
 
-.rubble__lobby-title {
+.rubble__section-title {
   margin: 0;
   font: 400 clamp(0.8rem, 4vw, 1.1rem) / 1.5 var(--pixel);
   color: var(--yellow);
@@ -211,6 +347,10 @@
   background: var(--void);
   border: 2px solid var(--edge);
   border-radius: 10px;
+}
+
+.rubble__waiting {
+  margin: 0;
 }
 
 .rubble__status {

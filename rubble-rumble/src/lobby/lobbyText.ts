@@ -4,6 +4,7 @@ import {
   playerNameSchema,
   type ErrorCode,
   type PlayerSummary,
+  type RoomPhase,
   type Seat,
 } from '../protocol/messages';
 import { normaliseRoomCode } from '../protocol/roomCode';
@@ -13,6 +14,8 @@ const ERROR_TEXT: Readonly<Record<ErrorCode, string>> = {
   protocolMismatch: 'This page is out of date. Reload it to play.',
   roomNotFound: 'No room has that code. Check it and try again.',
   roomFull: `That room is full: ${MAX_SEATS} players is the most.`,
+  notHost: 'Only the host can start a round.',
+  cannotStart: 'The round cannot start yet: it needs 2 players, all ready.',
 };
 
 export const errorText = (code: ErrorCode): string => ERROR_TEXT[code];
@@ -32,11 +35,56 @@ export function roomCodeFromSearch(search: string): string | null {
   return value === null ? null : normaliseRoomCode(value);
 }
 
-/** For example "Seat 2: Sam (host) (you)". */
-export function playerLabel(player: PlayerSummary, hostSeat: Seat, mySeat: Seat | null): string {
-  const host = player.seat === hostSeat ? ' (host)' : '';
+/** The parts of a room state the lobby's text depends on. */
+export interface RoomSummary {
+  readonly hostSeat: Seat;
+  readonly phase: RoomPhase;
+  readonly players: readonly PlayerSummary[];
+}
+
+/** A player's ready flag between rounds, and whether they are in the round during one. */
+function playerStatus(player: PlayerSummary, phase: RoomPhase): string {
+  if (phase === 'playing') {
+    return player.inRound ? 'playing' : 'watching';
+  }
+  return player.ready ? 'ready' : 'not ready';
+}
+
+const wins = (tally: number): string => `${tally} ${tally === 1 ? 'win' : 'wins'}`;
+
+/** For example "Seat 2: Sam (host) (you): ready, 1 win". */
+export function playerLabel(player: PlayerSummary, room: RoomSummary, mySeat: Seat | null): string {
+  const host = player.seat === room.hostSeat ? ' (host)' : '';
   const you = player.seat === mySeat ? ' (you)' : '';
-  return `Seat ${player.seat}: ${player.name}${host}${you}`;
+  return `Seat ${player.seat}: ${player.name}${host}${you}: ${playerStatus(player, room.phase)}, ${wins(player.tally)}`;
+}
+
+/** The host may start a round from the lobby with at least 2 players, every one of them ready. */
+export const canStartRound = (room: RoomSummary): boolean =>
+  room.phase === 'lobby' && room.players.length >= 2 && room.players.every((player) => player.ready);
+
+/** "Sam", "Sam and Jo", "Sam, Jo and Kim". */
+function listNames(names: readonly string[]): string {
+  const last = names.at(-1) ?? '';
+  return names.length <= 1 ? last : `${names.slice(0, -1).join(', ')} and ${last}`;
+}
+
+/** The line under the room's buttons: what the round is waiting for, from this player's point of view. */
+export function startLine(room: RoomSummary, mySeat: Seat | null): string {
+  if (room.phase === 'playing') {
+    const me = room.players.find((player) => player.seat === mySeat);
+    return me?.inRound === true ? 'The round is on.' : 'A round is on. You play in the next one.';
+  }
+  if (room.hostSeat !== mySeat) {
+    return 'Waiting for the host to start.';
+  }
+  if (room.players.length < 2) {
+    return 'Waiting for another player to join.';
+  }
+  const notReady = room.players
+    .filter((player) => !player.ready)
+    .map((player) => (player.seat === mySeat ? 'you' : player.name));
+  return notReady.length === 0 ? 'Everyone is ready.' : `Waiting for ${listNames(notReady)} to get ready.`;
 }
 
 /** The trimmed name when it is acceptable, otherwise a message for the form. Reuses the protocol's rules. */

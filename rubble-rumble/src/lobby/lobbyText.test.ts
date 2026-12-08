@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '../protocol/messages';
-import { checkCode, checkName, errorText, joinLink, playerLabel, roomCodeFromSearch } from './lobbyText';
+import type { PlayerSummary, Seat } from '../protocol/messages';
+import {
+  canStartRound,
+  checkCode,
+  checkName,
+  errorText,
+  joinLink,
+  playerLabel,
+  roomCodeFromSearch,
+  startLine,
+  type RoomSummary,
+} from './lobbyText';
 
 describe('errorText', () => {
   it('has a sentence for every error code', () => {
@@ -29,16 +40,80 @@ describe('roomCodeFromSearch', () => {
   });
 });
 
-describe('playerLabel', () => {
-  const sam = { seat: 2, name: 'Sam' } as const;
+const player = (seat: Seat, name: string, fields: Partial<PlayerSummary> = {}): PlayerSummary => ({
+  seat,
+  name,
+  ready: false,
+  tally: 0,
+  inRound: false,
+  ...fields,
+});
 
-  it('marks the host and you', () => {
-    expect(playerLabel(sam, 2, 2)).toBe('Seat 2: Sam (host) (you)');
+const lobby = (players: readonly PlayerSummary[], hostSeat: Seat = 1): RoomSummary => ({
+  hostSeat,
+  phase: 'lobby',
+  players,
+});
+
+describe('playerLabel', () => {
+  it('marks the host and you, with ready and the tally', () => {
+    const sam = player(2, 'Sam', { ready: true, tally: 1 });
+    expect(playerLabel(sam, lobby([sam], 2), 2)).toBe('Seat 2: Sam (host) (you): ready, 1 win');
   });
 
-  it('shows a plain player', () => {
-    expect(playerLabel(sam, 1, 3)).toBe('Seat 2: Sam');
-    expect(playerLabel(sam, 1, null)).toBe('Seat 2: Sam');
+  it('shows a plain player who is not ready', () => {
+    const sam = player(2, 'Sam', { tally: 3 });
+    expect(playerLabel(sam, lobby([sam]), 3)).toBe('Seat 2: Sam: not ready, 3 wins');
+    expect(playerLabel(sam, lobby([sam]), null)).toBe('Seat 2: Sam: not ready, 3 wins');
+  });
+
+  it('shows who is playing and who is watching during a round', () => {
+    const playing: RoomSummary = { hostSeat: 1, phase: 'playing', players: [] };
+    expect(playerLabel(player(1, 'Ann', { inRound: true }), playing, null)).toBe('Seat 1: Ann (host): playing, 0 wins');
+    expect(playerLabel(player(2, 'Sam'), playing, null)).toBe('Seat 2: Sam: watching, 0 wins');
+  });
+});
+
+describe('canStartRound', () => {
+  const ann = player(1, 'Ann', { ready: true });
+  const sam = player(2, 'Sam', { ready: true });
+
+  it('needs the lobby, 2 players and everyone ready', () => {
+    expect(canStartRound(lobby([ann, sam]))).toBe(true);
+    expect(canStartRound(lobby([ann]))).toBe(false);
+    expect(canStartRound(lobby([ann, { ...sam, ready: false }]))).toBe(false);
+    expect(canStartRound({ ...lobby([ann, sam]), phase: 'playing' })).toBe(false);
+  });
+});
+
+describe('startLine', () => {
+  const ann = player(1, 'Ann');
+  const sam = player(2, 'Sam');
+  const jo = player(3, 'Jo');
+
+  it('tells a guest to wait for the host', () => {
+    expect(startLine(lobby([ann, sam]), 2)).toBe('Waiting for the host to start.');
+  });
+
+  it('tells the host who is missing', () => {
+    expect(startLine(lobby([ann]), 1)).toBe('Waiting for another player to join.');
+    expect(startLine(lobby([{ ...ann, ready: true }, sam]), 1)).toBe('Waiting for Sam to get ready.');
+    expect(startLine(lobby([ann, sam, jo]), 1)).toBe('Waiting for you, Sam and Jo to get ready.');
+    expect(
+      startLine(
+        lobby([
+          { ...ann, ready: true },
+          { ...sam, ready: true },
+        ]),
+        1,
+      ),
+    ).toBe('Everyone is ready.');
+  });
+
+  it('tells a late joiner to wait for the next round', () => {
+    const room: RoomSummary = { hostSeat: 1, phase: 'playing', players: [{ ...ann, inRound: true }, sam] };
+    expect(startLine(room, 2)).toBe('A round is on. You play in the next one.');
+    expect(startLine(room, 1)).toBe('The round is on.');
   });
 });
 

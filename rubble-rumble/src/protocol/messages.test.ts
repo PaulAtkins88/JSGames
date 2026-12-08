@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
+import { createBoard } from '../rules/cells';
+import { encodeBoard } from './boardRows';
 import {
   decodeClientMessage,
+  CLOSING_ERROR_CODES,
   decodeServerMessage,
   encodeMessage,
+  ERROR_CODES,
+  isClosingError,
   MAX_MESSAGE_LENGTH,
+  MAX_PLAYER_NAME_LENGTH,
+  MAX_SEATS,
   PROTOCOL_VERSION,
+  SEATS,
   type ServerMessage,
 } from './messages';
 
@@ -26,6 +34,14 @@ describe('decodeClientMessage', () => {
       ok: true,
       message: { type: 'joinRoom', protocolVersion: PROTOCOL_VERSION, playerName: 'Sam', roomCode: 'AB2Z' },
     });
+  });
+
+  it.each([
+    { type: 'setReady', ready: true },
+    { type: 'startRound' },
+    { type: 'lock', pieceIndex: 0, rotation: 3, row: 18, col: -1 },
+  ])('reads $type', (message) => {
+    expect(decodeClientMessage(json(message))).toEqual({ ok: true, message });
   });
 
   it('gives protocolMismatch for another version, even when the rest is not understood', () => {
@@ -53,6 +69,10 @@ describe('decodeClientMessage', () => {
       json({ type: 'joinRoom', protocolVersion: PROTOCOL_VERSION, playerName: 'Sam', roomCode: 'AB0Z' }),
     ],
     ['a message over the size limit', create({ padding: 'x'.repeat(MAX_MESSAGE_LENGTH) })],
+    ['setReady without a flag', json({ type: 'setReady' })],
+    ['a lock with a rotation of 4', json({ type: 'lock', pieceIndex: 0, rotation: 4, row: 0, col: 0 })],
+    ['a lock with a negative piece index', json({ type: 'lock', pieceIndex: -1, rotation: 0, row: 0, col: 0 })],
+    ['a lock with a fractional row', json({ type: 'lock', pieceIndex: 0, rotation: 0, row: 1.5, col: 0 })],
   ])('gives invalidMessage for %s', (_, text) => {
     expect(decodeClientMessage(text)).toEqual({ ok: false, code: 'invalidMessage' });
   });
@@ -65,21 +85,57 @@ describe('decodeServerMessage', () => {
       type: 'roomState',
       roomCode: 'AB2Z',
       hostSeat: 1,
+      phase: 'lobby',
       players: [
-        { seat: 1, name: 'Paul' },
-        { seat: 2, name: 'Sam' },
+        { seat: 1, name: 'Paul', ready: true, tally: 2, inRound: false },
+        { seat: 2, name: 'Sam', ready: false, tally: 0, inRound: false },
       ],
     },
+    { type: 'roundStarting', seed: 0xffff_ffff, countdownMs: 3000 },
+    { type: 'lockAccepted', pieceIndex: 4, linesCleared: 2, effects: [] },
+    { type: 'lockRejected', pieceIndex: 5, reason: 'unreachable', board: encodeBoard(createBoard()) },
+    { type: 'boardChanged', seat: 2, board: encodeBoard(createBoard()) },
+    { type: 'roundOver', winner: 1 },
+    { type: 'roundOver', winner: null },
     { type: 'error', code: 'roomFull' },
+    { type: 'error', code: 'notHost' },
   ];
 
   it.each(messages)('reads back what encodeMessage wrote: $type', (message) => {
     expect(decodeServerMessage(encodeMessage(message))).toEqual(message);
   });
 
+  it('fits the largest roomState in the size limit', () => {
+    // A quote or backslash doubles when JSON escapes it, so this is the longest name on the wire.
+    const name = '"'.repeat(MAX_PLAYER_NAME_LENGTH);
+    const message: ServerMessage = {
+      type: 'roomState',
+      roomCode: 'AB2Z',
+      hostSeat: 1,
+      phase: 'playing',
+      players: SEATS.map((seat) => ({ seat, name, ready: false, tally: 999_999, inRound: false })),
+    };
+    expect(message.players).toHaveLength(MAX_SEATS);
+    expect(encodeMessage(message).length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
+    expect(decodeServerMessage(encodeMessage(message))).toEqual(message);
+  });
+
   it('returns null for a message it does not understand', () => {
     expect(decodeServerMessage(json({ type: 'error', code: 'meltdown' }))).toBeNull();
     expect(decodeServerMessage(json({ type: 'welcome', roomCode: 'AB2Z', seat: 7 }))).toBeNull();
+    expect(
+      decodeServerMessage(json({ type: 'lockAccepted', pieceIndex: 0, linesCleared: 0, effects: [{}] })),
+    ).toBeNull();
     expect(decodeServerMessage('{')).toBeNull();
+  });
+});
+
+describe('isClosingError', () => {
+  it('closes only on the closing codes', () => {
+    for (const code of ERROR_CODES) {
+      expect(isClosingError(code)).toBe(CLOSING_ERROR_CODES.some((closing) => closing === code));
+    }
+    expect(isClosingError('notHost')).toBe(false);
+    expect(isClosingError('cannotStart')).toBe(false);
   });
 });

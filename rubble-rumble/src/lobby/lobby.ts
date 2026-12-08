@@ -1,22 +1,35 @@
 import {
   MAX_PLAYER_NAME_LENGTH,
   PROTOCOL_VERSION,
+  isClosingError,
   type ClientMessage,
   type Seat,
   type ServerMessage,
 } from '../protocol/messages';
 import { byId } from '../dom';
 import { ROOM_CODE_LENGTH } from '../protocol/roomCode';
-import { checkCode, checkName, errorText, joinLink, playerLabel, roomCodeFromSearch } from './lobbyText';
-import { openRoom, type RoomClient } from './roomClient';
+import { RoomSession, type RoomState, type RoundListener } from '../online/roomSession';
+import {
+  canStartRound,
+  checkCode,
+  checkName,
+  errorText,
+  joinLink,
+  playerLabel,
+  roomCodeFromSearch,
+  startLine,
+} from './lobbyText';
 import { ROOM_SERVER_URL } from './serverUrl';
 
 const UNREACHABLE_TEXT = import.meta.env.DEV
   ? 'Could not reach the room server. Is npm run dev:rubble-server running?'
   : 'Could not reach the room server.';
 
-/** Wires up the lobby once. Without a room server (a production build) the section stays hidden. */
-export function startLobby(): void {
+/**
+ * Wires up the lobby once, and passes the round's messages on to the board through `round`.
+ * Without a room server (a production build) the section stays hidden.
+ */
+export function startLobby(round: RoundListener): void {
   const serverUrl = ROOM_SERVER_URL;
   if (serverUrl === null) {
     return;
@@ -33,6 +46,9 @@ export function startLobby(): void {
   const codeLabel = byId('lobbyRoomCode', HTMLElement);
   const linkAnchor = byId('lobbyLink', HTMLAnchorElement);
   const copyButton = byId('lobbyCopy', HTMLButtonElement);
+  const readyButton = byId('lobbyReady', HTMLButtonElement);
+  const startRoundButton = byId('lobbyStartRound', HTMLButtonElement);
+  const waitingLine = byId('lobbyWaiting', HTMLElement);
   const playerList = byId('lobbyPlayers', HTMLOListElement);
   const leaveButton = byId('lobbyLeave', HTMLButtonElement);
   const status = byId('lobbyStatus', HTMLElement);
@@ -40,9 +56,7 @@ export function startLobby(): void {
   nameInput.maxLength = MAX_PLAYER_NAME_LENGTH;
   codeInput.maxLength = ROOM_CODE_LENGTH;
 
-  let client: RoomClient | null = null;
-  let mySeat: Seat | null = null;
-  let showedError = false;
+  let session: RoomSession | null = null;
 
   const say = (text: string): void => {
     status.textContent = text;
@@ -54,53 +68,70 @@ export function startLobby(): void {
   };
 
   const showForm = (): void => {
-    client = null;
-    mySeat = null;
+    session = null;
     setConnecting(false);
     roomView.hidden = true;
     formView.hidden = false;
   };
 
-  const showRoom = (message: Extract<ServerMessage, { type: 'roomState' }>): void => {
-    const link = joinLink(window.location.href, message.roomCode);
-    codeLabel.textContent = message.roomCode;
+  /** Ends online play on the board, then shows the form again. */
+  const leaveRoom = (): void => {
+    showForm();
+    round.onLeaveRoom();
+  };
+
+  const showRoom = (room: RoomState, mySeat: Seat | null): void => {
+    const link = joinLink(window.location.href, room.roomCode);
+    codeLabel.textContent = room.roomCode;
     linkAnchor.href = link;
     linkAnchor.textContent = link;
     playerList.replaceChildren(
-      ...message.players.map((player) => {
+      ...room.players.map((player) => {
         const item = document.createElement('li');
-        item.textContent = playerLabel(player, message.hostSeat, mySeat);
+        item.textContent = playerLabel(player, room, mySeat);
         return item;
       }),
     );
+    const me = room.players.find((player) => player.seat === mySeat);
+    readyButton.setAttribute('aria-pressed', String(me?.ready === true));
+    startRoundButton.hidden = room.hostSeat !== mySeat;
+    startRoundButton.disabled = !canStartRound(room);
+    waitingLine.textContent = startLine(room, mySeat);
     formView.hidden = true;
     roomView.hidden = false;
   };
 
-  const handleMessage = (message: ServerMessage): void => {
+  const handleMessage = (from: RoomSession, message: ServerMessage): void => {
+    // A session the player has already left may still deliver messages: ignore them.
+    if (from !== session) {
+      return;
+    }
     switch (message.type) {
       case 'welcome':
-        mySeat = message.seat;
         say('');
         break;
       case 'roomState':
-        showRoom(message);
+        showRoom(message, from.seat);
+        round.onRoundMessage(message, from);
         break;
       case 'error':
-        showedError = true;
         say(errorText(message.code));
-        client?.close();
-        showForm();
+        // The session closes itself after a closing error; the player is back at the form.
+        if (isClosingError(message.code)) {
+          leaveRoom();
+        }
         break;
+      default:
+        round.onRoundMessage(message, from);
     }
   };
 
-  const handleClose = (): void => {
-    if (showedError) {
+  const handleLost = (from: RoomSession): void => {
+    if (from !== session) {
       return;
     }
-    say(mySeat !== null ? 'Lost the connection to the room.' : UNREACHABLE_TEXT);
-    showForm();
+    say(from.seat !== null ? 'Lost the connection to the room.' : UNREACHABLE_TEXT);
+    leaveRoom();
   };
 
   const connect = (path: string, build: (playerName: string) => ClientMessage): void => {
@@ -110,15 +141,14 @@ export function startLobby(): void {
       nameInput.focus();
       return;
     }
-    client?.close();
-    showedError = false;
-    mySeat = null;
+    session?.close();
     setConnecting(true);
     say('Connecting...');
-    client = openRoom(`${serverUrl}/rooms/${path}`, build(name.name), {
-      onMessage: handleMessage,
-      onClose: handleClose,
+    const opened: RoomSession = new RoomSession(`${serverUrl}/rooms/${path}`, build(name.name), {
+      onMessage: (message) => handleMessage(opened, message),
+      onLost: () => handleLost(opened),
     });
+    session = opened;
   };
 
   createButton.addEventListener('click', () => {
@@ -154,10 +184,20 @@ export function startLobby(): void {
     );
   });
 
-  leaveButton.addEventListener('click', () => {
-    client?.close();
+  readyButton.addEventListener('click', () => {
     say('');
-    showForm();
+    session?.send({ type: 'setReady', ready: readyButton.getAttribute('aria-pressed') !== 'true' });
+  });
+
+  startRoundButton.addEventListener('click', () => {
+    say('');
+    session?.send({ type: 'startRound' });
+  });
+
+  leaveButton.addEventListener('click', () => {
+    session?.close();
+    say('');
+    leaveRoom();
     nameInput.focus();
   });
 
