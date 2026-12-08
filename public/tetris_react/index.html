@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@700&display=swap" rel="stylesheet" />
     <style>
-      /* A copy of .pill from src/shared/arcade.css: this page is served as-is and cannot import it. */
+      /* The look of .pill in src/shared/arcade.css: this page is served as-is and cannot import it. */
       .back-to-arcade {
         display: inline-flex;
         align-items: center;
@@ -38,7 +38,8 @@
       }
 
       /* Fixed only where the margin beside the game is wide enough. Narrower, it would cover the board on scroll. */
-      @media (min-width: 960px) {
+      /* In em, not px: the breakpoint then grows with the reader's font size, as the link does. */
+      @media (min-width: 60em) {
         .back-to-arcade {
           position: fixed;
           top: 12px;

@@ -29,7 +29,7 @@ and their DOM in a thin `main.ts`. The prebuilt React Tetris stays in `public/` 
 its source is found or it is rebuilt.
 
 **Amendment, 08/12/2026 (issue #8):** one exception. Its `index.html` wrapper carries a hand-written
-link back to the catalogue with inline styles. The built files in `assets/` stay untouched.
+link back to the catalogue with its own `<style>` block and font links. The built files in `assets/` stay untouched.
 
 ## Consequences
 
