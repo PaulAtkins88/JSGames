@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tetris clears full lines before it checks for game over.
 - Tetris no longer drops a piece several rows after you resume from a pause.
 - Tetris keeps your best score between visits.
+
+### Security
+
+- Tetris high scores now go through a small server that checks each score and saves one entry at a
+  time. Nobody can overwrite or wipe the table any more, and the page no longer loads the
+  end-of-support AWS SDK v2 script.
 - Tetris ignores keys and swipes while paused, and no longer scrolls the page while you play.
 - Tetris no longer overwrites the high score table when it cannot load it, and skips a blank name.
 

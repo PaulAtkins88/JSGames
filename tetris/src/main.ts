@@ -1,7 +1,8 @@
 import clearLineUrl from '../assets/sound/clearLine.wav';
 import clearLineFourUrl from '../assets/sound/clearLineFour.wav';
-import { getHighScores, saveHighScores } from './datastore';
+import { getHighScores, saveHighScore } from './datastore';
 import { GRID_HEIGHT, GRID_WIDTH, canMoveTo, clearLines, createGrid, lockPiece, type Grid } from './grid';
+import { MAX_NAME_LENGTH } from './highScoreRules';
 import { dropIntervalMs, scoreForLines, topScore, type HighScores } from './scoring';
 import { TETROMINOES, randomTetromino, rotate, type Shape, type TetrominoName } from './tetrominoes';
 
@@ -183,13 +184,15 @@ async function endGame(): Promise<void> {
   showScores();
 
   const highScores = await getHighScores();
-  // null means the table could not be loaded: do not risk overwriting it with a single entry.
+  // null means the table could not be loaded, so we cannot tell whether this is a high score.
   if (!highScores || score <= topScore(highScores)) {
     return;
   }
-  const playerName = prompt('You got a high score! Please enter your name:')?.trim();
+  const playerName = prompt(
+    `You got a high score! Please enter your name (up to ${MAX_NAME_LENGTH} letters or numbers):`,
+  )?.trim();
   if (playerName) {
-    await saveHighScores({ ...highScores, [playerName]: score });
+    await saveHighScore(playerName, score);
   }
 }
 

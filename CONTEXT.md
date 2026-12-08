@@ -42,8 +42,9 @@ _Avoid_: block (a block is one filled square), piece in code.
 
 **Hard drop / soft drop**: Space drops the tetromino as far as it goes; Down moves it one row.
 
-**High score table**: the shared Tetris leaderboard, `highScores.json` in S3, a map of player name
-to score. **Best score** is the player's own top score in `localStorage`.
+**High score table**: the shared Tetris leaderboard, a map of player name to best score. The
+high-scores Lambda keeps it in DynamoDB and serves the top 20 (ADR 0002). A **score submission** is
+one name and one score sent to it; the server keeps the higher score per name. **Best score** is the player's own top score in `localStorage`.
 _Avoid_: leaderboard in code (the type is `HighScores`).
 
 **Snake state**: `GameState` in `snake/src/game.ts`: the snake (a list of `Cell`s, head first),

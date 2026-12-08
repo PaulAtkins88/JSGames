@@ -1,76 +1,78 @@
+import { checkSubmission, isHighScores } from './highScoreRules';
 import type { HighScores } from './scoring';
 
-// Minimal typing for the parts of the AWS SDK v2 (loaded by a script tag) that this game uses.
-interface AwsCredentials {
-  readonly expired: boolean;
+/** The shared high score table, served by the high-scores Lambda (ADR 0002). */
+export interface HighScoreStore {
+  /** The table, or null when it could not be loaded. */
+  getHighScores(): Promise<HighScores | null>;
+  /** Submits one score. The server keeps the best score per name. Never throws. */
+  saveHighScore(name: string, score: number): Promise<void>;
 }
 
-interface AwsRequest<T> {
-  promise(): Promise<T>;
+type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+const REQUEST_TIMEOUT_MS = 8000;
+
+/** Used when no endpoint is configured (dev, tests): no table, and nothing is sent anywhere. */
+const offlineStore: HighScoreStore = {
+  getHighScores: () => Promise.resolve(null),
+  saveHighScore: () => Promise.resolve(),
+};
+
+function remoteStore(url: string, fetchFn: Fetch): HighScoreStore {
+  return {
+    async getHighScores() {
+      try {
+        const response = await fetchFn(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        const body: unknown = await response.json();
+        const highScores = typeof body === 'object' && body !== null && 'highScores' in body ? body.highScores : null;
+        if (!isHighScores(highScores)) {
+          throw new Error('unexpected high scores response');
+        }
+        return highScores;
+      } catch (err) {
+        console.error('Could not load high scores', err);
+        return null;
+      }
+    },
+
+    async saveHighScore(name, score) {
+      const check = checkSubmission({ name, score });
+      if (!check.ok) {
+        console.error(`High score not saved: ${check.reason}`);
+        return;
+      }
+      try {
+        const response = await fetchFn(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(check.submission),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+      } catch (err) {
+        console.error('Could not save high score', err);
+      }
+    },
+  };
 }
 
-interface S3Client {
-  putObject(params: { Key: string; Body: string }): AwsRequest<object>;
-  getObject(params: { Key: string }): AwsRequest<{ Body: Uint8Array }>;
+/** A store for the endpoint at `url`, or one that does nothing when `url` is empty or missing. */
+export function createHighScoreStore(
+  url: string | undefined,
+  fetchFn: Fetch = (input, init) => fetch(input, init),
+): HighScoreStore {
+  return url ? remoteStore(url, fetchFn) : offlineStore;
 }
 
-interface AwsSdk {
-  config: { update(options: { region: string; credentials: AwsCredentials }): void };
-  CognitoIdentityCredentials: new (params: { IdentityPoolId: string }) => AwsCredentials;
-  S3: new (options: { apiVersion: string; params: { Bucket: string } }) => S3Client;
-}
+// The Amplify build sets VITE_HIGH_SCORES_URL from the backend's outputs. Dev servers leave it unset
+// unless .env.local points at a personal sandbox, so local games never reach the production table.
+const store = createHighScoreStore(import.meta.env.VITE_HIGH_SCORES_URL);
 
-declare global {
-  interface Window {
-    AWS?: AwsSdk;
-  }
-}
-
-const HIGH_SCORES_KEY = 'highScores.json';
-
-let s3: S3Client | undefined;
-
-// Created on first use so a blocked or offline SDK script does not stop the game loading.
-function getS3(): S3Client {
-  if (s3) {
-    return s3;
-  }
-  const { AWS } = window;
-  if (!AWS) {
-    throw new Error('AWS SDK not loaded');
-  }
-  AWS.config.update({
-    region: 'ap-southeast-2',
-    credentials: new AWS.CognitoIdentityCredentials({
-      IdentityPoolId: 'ap-southeast-2:8ea26655-f662-4e06-8a59-caf42ed6ed69',
-    }),
-  });
-  s3 = new AWS.S3({
-    apiVersion: '2006-03-01',
-    params: { Bucket: 'atkins-tetris-game' },
-  });
-  return s3;
-}
-
-export async function saveHighScores(highScores: HighScores): Promise<void> {
-  try {
-    await getS3()
-      .putObject({ Key: HIGH_SCORES_KEY, Body: JSON.stringify({ highScores }) })
-      .promise();
-    console.log('Saved high scores');
-  } catch (err) {
-    console.error(err);
-  }
-}
-
-/** Returns the stored high scores, or null if they could not be loaded. */
-export async function getHighScores(): Promise<HighScores | null> {
-  try {
-    const data = await getS3().getObject({ Key: HIGH_SCORES_KEY }).promise();
-    const parsed: { highScores?: HighScores } = JSON.parse(new TextDecoder('utf-8').decode(data.Body));
-    return parsed.highScores ?? null;
-  } catch (err) {
-    console.error(err);
-    return null;
-  }
-}
+export const getHighScores = (): Promise<HighScores | null> => store.getHighScores();
+export const saveHighScore = (name: string, score: number): Promise<void> => store.saveHighScore(name, score);

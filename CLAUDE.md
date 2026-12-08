@@ -11,11 +11,12 @@ Paul's Arcade: a catalogue of small browser games, live at
 this repo (Tetris, Snake, a prebuilt React Tetris); others live in their own repos and hosts and are
 linked from the catalogue (Pro Court Squash 3D, Neon Doom Pit, Paperclips).
 
-The site is a static Vite multi-page build. AWS Amplify (S3 + CloudFront) runs
-[`amplify.yml`](amplify.yml) on every push to `main` and serves `dist/`. There is no server of our
-own: the only backend is the S3 bucket Tetris uses for its shared high score table.
+The site is a static Vite multi-page build. AWS Amplify runs [`amplify.yml`](amplify.yml) on every
+push to `main`: it deploys the small Amplify Gen 2 backend in [`amplify/`](amplify/) (one Lambda and
+one DynamoDB table for the Tetris high scores), then builds and serves `dist/`.
 
-- **Stack:** TypeScript (strict), Vite 8 (multi-page), HTML canvas, Vitest, Prettier
+- **Stack:** TypeScript (strict), Vite 8 (multi-page), HTML canvas, Vitest, Prettier; Amplify Gen 2
+  (Lambda + DynamoDB) for the Tetris high scores
 - **Runtime / package manager:** Node 24 (`.nvmrc`) / npm
 
 ## Commands
@@ -25,7 +26,7 @@ npm install          # once
 npm run dev          # Vite dev server on http://localhost:5173 (catalogue, /tetris/, /snake/)
 npm run build        # tsc --noEmit, then vite build into dist/
 npm run preview      # serve dist/ to check the production build
-npm run typecheck    # tsc --noEmit
+npm run typecheck    # tsc --noEmit for the site, then for amplify/
 npm test             # vitest run (game logic + catalogue)
 npm run format       # prettier --write .
 npm run format:check # prettier --check . (CI gate)
@@ -50,10 +51,17 @@ npm run verify       # format:check + typecheck + test + build: run before every
   the Vite entry, `npm run dev` serves the page but the production build leaves it out.
 - **`public/tetris_react/` is a frozen prebuilt bundle.** Its source is not in this repo. Vite
   copies it to `dist/` untouched; Prettier ignores it. Do not edit it.
-- **Tetris high scores** ([`tetris/src/datastore.ts`](tetris/src/datastore.ts)) read and write
-  `highScores.json` in a public S3 bucket through the AWS SDK v2 CDN script and an unauthenticated
-  Cognito identity. The bucket's CORS only allows the production origin, so the table fails
-  (gracefully) on localhost. Never write test scores to it.
+- **Tetris high scores** ([ADR 0002](docs/adr/0002-tetris-high-score-store.md)).
+  [`tetris/src/datastore.ts`](tetris/src/datastore.ts) calls the `high-scores` Lambda function URL:
+  `GET` returns the top 20, `POST {name, score}` submits one score. The Lambda
+  ([`amplify/functions/high-scores/`](amplify/functions/high-scores/)) checks it with the shared
+  rules in [`tetris/src/highScoreRules.ts`](tetris/src/highScoreRules.ts) and keeps the best score
+  per name in DynamoDB. Nothing can replace or clear the table. The Amplify build passes the URL to
+  Vite as `VITE_HIGH_SCORES_URL`; without it (plain `npm run dev`, tests) the table is empty and
+  nothing is sent. **Never point local runs at the production URL.** To try the real thing, run
+  `npx ampx sandbox` (your own AWS credentials, your own table) and put its URL in `.env.local`.
+- **Trap: `amplify/` needs `esbuild` and `tsx`.** Amplify bundles the Lambda with the local
+  `esbuild`; without it CDK falls back to Docker, which the Amplify build does not have.
 
 ## Key Conventions
 

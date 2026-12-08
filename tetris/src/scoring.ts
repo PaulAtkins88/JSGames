@@ -1,4 +1,4 @@
-/** Player name to best score, as stored in S3. */
+/** Player name to best score, as the high scores endpoint returns it. */
 export type HighScores = Readonly<Record<string, number>>;
 
 export const BASE_DROP_INTERVAL_MS = 1000;
