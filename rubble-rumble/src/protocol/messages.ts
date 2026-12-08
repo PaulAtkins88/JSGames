@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { boardRowsSchema } from './boardRows';
 import { isRoomCode } from './roomCode';
 
 /**
@@ -12,8 +13,8 @@ import { isRoomCode } from './roomCode';
 export const PROTOCOL_VERSION = 1;
 
 /**
- * Longest message either side accepts, in UTF-16 code units. The largest lobby message, a full
- * `roomState` whose names JSON must escape, is under 400.
+ * Longest message either side accepts, in UTF-16 code units. The largest message, a full
+ * `roomState` whose names JSON must escape, is under 700; a `lockRejected` with its board is under 400.
  */
 export const MAX_MESSAGE_LENGTH = 1024;
 
@@ -22,11 +23,38 @@ export const MAX_PLAYER_NAME_LENGTH = 16;
 export const SEATS = [1, 2, 3, 4, 5, 6] as const;
 export const MAX_SEATS = SEATS.length;
 
-export const ERROR_CODES = ['invalidMessage', 'protocolMismatch', 'roomNotFound', 'roomFull'] as const;
+/** How long the countdown before a round runs, in milliseconds. The page runs it from `roundStarting`. */
+export const COUNTDOWN_MS = 3000;
+
+export const ERROR_CODES = [
+  'invalidMessage',
+  'protocolMismatch',
+  'roomNotFound',
+  'roomFull',
+  // A seated player asked for something only the host may do.
+  'notHost',
+  // The host asked to start a round, but the room is not in the lobby, has fewer than 2 players, or
+  // someone is not ready.
+  'cannotStart',
+] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
+
+/**
+ * The codes that end a connection: they only come before a socket has a seat (or instead of one).
+ * Any other code is sent to a seated player, who stays in the room.
+ */
+export const CLOSING_ERROR_CODES = ['invalidMessage', 'protocolMismatch', 'roomNotFound', 'roomFull'] as const;
 
 const seatSchema = z.literal(SEATS);
 export type Seat = z.output<typeof seatSchema>;
+
+/** Why the server turned down a lock. The same names as `PlacementRejection` in `rules/placement.ts`. */
+export const LOCK_REJECTIONS = ['wrongPiece', 'doesNotFit', 'notResting', 'unreachable'] as const;
+export type LockRejection = (typeof LOCK_REJECTIONS)[number];
+
+/** `lobby` between rounds; `playing` from `roundStarting` (countdown included) until `roundOver`. */
+export const ROOM_PHASES = ['lobby', 'playing'] as const;
+export type RoomPhase = (typeof ROOM_PHASES)[number];
 
 /**
  * A name of 1 to 16 characters once trimmed, with at least one visible character, no control
@@ -56,10 +84,44 @@ const joinRoomSchema = z.object({
   roomCode: roomCodeSchema,
 });
 
-export const clientMessageSchema = z.discriminatedUnion('type', [createRoomSchema, joinRoomSchema]);
+/** Seated players only, at any time. The flag is cleared for everyone when a round starts. */
+const setReadySchema = z.object({ type: z.literal('setReady'), ready: z.boolean() });
+
+/** Host only, in the lobby, with at least 2 players and every one of them ready. */
+const startRoundSchema = z.object({ type: z.literal('startRound') });
+
+/**
+ * One placement (ADR 0003): the piece at `pieceIndex` in the round's bag, locked at this rotation
+ * and top-left position. The server checks it with `checkPlacement`.
+ */
+const lockSchema = z.object({
+  type: z.literal('lock'),
+  pieceIndex: z.int().nonnegative(),
+  rotation: z.literal([0, 1, 2, 3]),
+  row: z.int(),
+  col: z.int(),
+});
+
+export const clientMessageSchema = z.discriminatedUnion('type', [
+  createRoomSchema,
+  joinRoomSchema,
+  setReadySchema,
+  startRoundSchema,
+  lockSchema,
+]);
 export type ClientMessage = z.output<typeof clientMessageSchema>;
 
-const playerSummarySchema = z.object({ seat: seatSchema, name: playerNameSchema }).readonly();
+const playerSummarySchema = z
+  .object({
+    seat: seatSchema,
+    name: playerNameSchema,
+    ready: z.boolean(),
+    /** Round wins in this room. */
+    tally: z.int().nonnegative(),
+    /** Still playing the current round: false in the lobby, once knocked out, and for a late joiner. */
+    inRound: z.boolean(),
+  })
+  .readonly();
 export type PlayerSummary = z.output<typeof playerSummarySchema>;
 
 const welcomeSchema = z.object({ type: z.literal('welcome'), roomCode: roomCodeSchema, seat: seatSchema }).readonly();
@@ -70,13 +132,71 @@ const roomStateSchema = z
     type: z.literal('roomState'),
     roomCode: roomCodeSchema,
     hostSeat: seatSchema,
+    phase: z.enum(ROOM_PHASES),
     players: z.array(playerSummarySchema).max(MAX_SEATS).readonly(),
   })
   .readonly();
 
+/**
+ * A round begins: every player in it starts from an empty board with the piece sequence from `seed`
+ * (`pieceAt`) once `countdownMs` has passed on their own clock.
+ */
+const roundStartingSchema = z
+  .object({
+    type: z.literal('roundStarting'),
+    seed: z.int().min(0).max(0xffff_ffff),
+    countdownMs: z.int().nonnegative(),
+  })
+  .readonly();
+
+/**
+ * The server took the lock of `pieceIndex` and cleared `linesCleared` rows. The page spawns the next
+ * piece only after this reply, so that changes the server makes after a lock land first. `effects`
+ * is where they will come, with every random choice made: rubble rows and their gap columns from #24
+ * onwards. It is always empty until then.
+ */
+const lockAcceptedSchema = z
+  .object({
+    type: z.literal('lockAccepted'),
+    pieceIndex: z.int().nonnegative(),
+    linesCleared: z.int().min(0).max(4),
+    effects: z.tuple([]).readonly(),
+  })
+  .readonly();
+
+/**
+ * The server turned the lock down. `board` is the server's board and `pieceIndex` the piece it
+ * expects next: the page snaps to them and spawns that piece.
+ */
+const lockRejectedSchema = z
+  .object({
+    type: z.literal('lockRejected'),
+    pieceIndex: z.int().nonnegative(),
+    reason: z.enum(LOCK_REJECTIONS),
+    board: boardRowsSchema,
+  })
+  .readonly();
+
+/** Another player's board after one of their locks, for the mini boards. */
+const boardChangedSchema = z
+  .object({ type: z.literal('boardChanged'), seat: seatSchema, board: boardRowsSchema })
+  .readonly();
+
+/** The round is over. `winner` is the last player standing, or null when nobody is left in it. */
+const roundOverSchema = z.object({ type: z.literal('roundOver'), winner: seatSchema.nullable() }).readonly();
+
 const errorSchema = z.object({ type: z.literal('error'), code: z.enum(ERROR_CODES) }).readonly();
 
-export const serverMessageSchema = z.discriminatedUnion('type', [welcomeSchema, roomStateSchema, errorSchema]);
+export const serverMessageSchema = z.discriminatedUnion('type', [
+  welcomeSchema,
+  roomStateSchema,
+  roundStartingSchema,
+  lockAcceptedSchema,
+  lockRejectedSchema,
+  boardChangedSchema,
+  roundOverSchema,
+  errorSchema,
+]);
 export type ServerMessage = z.output<typeof serverMessageSchema>;
 
 export type DecodedClientMessage =
