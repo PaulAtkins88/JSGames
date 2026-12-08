@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Tetris has one Start button, which becomes Restart once a game is under way, in place of
+  separate Start and Reset buttons that did the same thing.
 - Tetris asks for your name whenever your score makes the top 20 high scores, not only when it beats
   the best score.
 - Catalogue redesigned as Paul's Arcade, with readable text and a layout that fits phones.
@@ -30,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Tetris high scores box is now a proper dialog: focus moves into it, Escape or a click
+  outside closes it, and keys no longer move pieces behind it.
 - Snake no longer crashes on load, and can no longer turn back into itself.
 - Snake shows your saved high score when the page opens.
 - Tetris Restart and Reset now start a new game instead of freezing the board.

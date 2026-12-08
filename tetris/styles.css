@@ -103,22 +103,28 @@
   color: var(--yellow);
 }
 
-/* High scores: a small cabinet over a dimmed page. The shell shows it with display: block. */
+/* High scores: a native modal dialog, a small cabinet over a dimmed page. No padding, so the
+   shell can treat a click on the dialog itself as a click on the backdrop. */
 #highScoresModal {
-  display: none;
-  position: fixed;
-  inset: 0;
-  z-index: 1;
-  overflow: auto;
-  padding: 10vh 16px;
+  width: min(420px, 100% - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+}
+
+#highScoresModal::backdrop {
   background: rgb(7 4 26 / 0.82);
 }
 
 .tetris__scores {
   --accent: var(--yellow);
-  max-width: 420px;
-  margin: 0 auto;
   padding: 20px;
+}
+
+.tetris__scores form {
+  margin: 0;
 }
 
 .tetris__scores h2 {

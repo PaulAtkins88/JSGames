@@ -50,7 +50,6 @@
           <div class="tetris__buttons">
             <button class="btn btn--red" id="startButton" type="button">Start</button>
             <button class="btn" id="pauseButton" type="button">Pause</button>
-            <button class="btn btn--cyan" id="resetButton" type="button">Reset</button>
             <button class="pill" id="highScoresButton" type="button">High scores</button>
             <button class="pill" id="musicButton" type="button" aria-pressed="true">
               Music
@@ -89,13 +88,15 @@
 
       <p class="hint">Arrow keys move, up rotates and space drops. Swipe on a phone.</p>
 
-      <div id="highScoresModal">
+      <dialog id="highScoresModal" aria-labelledby="highScoresTitle">
         <div class="cabinet tetris__scores">
-          <h2>High scores</h2>
+          <h2 id="highScoresTitle">High scores</h2>
           <table id="highScoresTable"></table>
-          <button class="pill" id="closeModalButton" type="button">Close</button>
+          <form method="dialog">
+            <button class="pill" type="submit" autofocus>Close</button>
+          </form>
         </div>
-      </div>
+      </dialog>
 
       <footer class="credits">
         <p>
