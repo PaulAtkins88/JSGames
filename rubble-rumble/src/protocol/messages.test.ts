@@ -46,6 +46,8 @@ describe('decodeClientMessage', () => {
     ['an empty name', create({ playerName: '   ' })],
     ['a name over 16 characters', create({ playerName: 'A'.repeat(17) })],
     ['a name with a control character', create({ playerName: 'Pa\nul' })],
+    ['a name of only zero-width spaces', create({ playerName: '​​' })],
+    ['a name with a bidi override', create({ playerName: '‮luap' })],
     [
       'a code outside the alphabet',
       json({ type: 'joinRoom', protocolVersion: PROTOCOL_VERSION, playerName: 'Sam', roomCode: 'AB0Z' }),

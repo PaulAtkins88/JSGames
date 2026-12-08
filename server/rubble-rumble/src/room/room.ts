@@ -1,5 +1,5 @@
 import {
-  MAX_SEATS,
+  SEATS,
   type PlayerSummary,
   type Seat,
   type ServerMessage,
@@ -21,8 +21,6 @@ export type LeaveOutcome = { readonly type: 'left'; readonly room: Room } | { re
 
 export type RoomStateMessage = Extract<ServerMessage, { type: 'roomState' }>;
 
-const SEATS: readonly Seat[] = [1, 2, 3, 4, 5, 6];
-
 const isTaken = (room: Room, seat: Seat): boolean => room.players.some((player) => player.seat === seat);
 
 /** A new room with its creator in seat 1 as host. */
@@ -35,7 +33,7 @@ export const createRoom = (code: string, name: string): Room => ({
 /** Seats a new player in the lowest free seat, or refuses once every seat is taken. */
 export function joinRoom(room: Room, name: string): JoinOutcome {
   const seat = SEATS.find((candidate) => !isTaken(room, candidate));
-  if (room.players.length >= MAX_SEATS || seat === undefined) {
+  if (seat === undefined) {
     return { type: 'refused', code: 'roomFull' };
   }
   const players = [...room.players, { seat, name }].sort((a, b) => a.seat - b.seat);

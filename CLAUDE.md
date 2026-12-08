@@ -77,7 +77,9 @@ npm run verify       # format:check + typecheck + test + build: run before every
   storage). The protocol (zod schemas, types inferred from them) and the join code rules live in
   [`rubble-rumble/src/protocol/`](rubble-rumble/src/protocol/), shared by page and server. It runs
   only under `npm run dev:rubble-server` for now: the page talks to `ws://localhost:8787` in
-  `npm run dev` and hides the lobby in a production build. **Never run `wrangler login` or
+  `npm run dev` and hides the lobby in a production build. It only accepts the origin
+  `http://localhost:5173` (`ALLOWED_ORIGINS` in `wrangler.jsonc`): if another Vite server holds
+  5173 and this one moves to 5174, the lobby cannot connect. **Never run `wrangler login` or
   `wrangler deploy` from here**; the deploy is its own change (#23). The server has its own
   `tsconfig.json` (Workers types, no DOM), which `npm run typecheck` runs.
 - **Trap: `amplify/` needs `esbuild` and `tsx`.** Amplify bundles the Lambda with the local

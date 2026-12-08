@@ -27,6 +27,12 @@ function attachmentOf(ws: WebSocket): SocketAttachment | null {
   return attachment;
 }
 
+/** The seat this socket holds, or null while it has none. */
+function seatOf(ws: WebSocket): Seat | null {
+  const socket = attachmentOf(ws)?.socket;
+  return socket?.kind === 'seated' ? socket.seat : null;
+}
+
 /** A socket may already be closing; one bad socket must not stop a broadcast. */
 function send(ws: WebSocket, message: ServerMessage): void {
   try {
@@ -110,12 +116,16 @@ export class RoomObject extends DurableObject<Env> {
     }
   }
 
-  override async webSocketClose(ws: WebSocket): Promise<void> {
-    await this.leave(ws);
-    close(ws);
+  override webSocketClose(ws: WebSocket): Promise<void> {
+    return this.drop(ws);
   }
 
-  override async webSocketError(ws: WebSocket): Promise<void> {
+  override webSocketError(ws: WebSocket): Promise<void> {
+    return this.drop(ws);
+  }
+
+  /** The socket closed or failed: its player leaves, and the close is answered. */
+  private async drop(ws: WebSocket): Promise<void> {
     await this.leave(ws);
     close(ws);
   }
@@ -157,8 +167,8 @@ export class RoomObject extends DurableObject<Env> {
     const message = roomStateMessage(room);
     const seats = new Set(room.players.map((player) => player.seat));
     for (const ws of this.ctx.getWebSockets()) {
-      const socket = attachmentOf(ws)?.socket;
-      if (socket?.kind === 'seated' && seats.has(socket.seat)) {
+      const seat = seatOf(ws);
+      if (seat !== null && seats.has(seat)) {
         send(ws, message);
       }
     }
@@ -167,9 +177,9 @@ export class RoomObject extends DurableObject<Env> {
   private liveSeats(): ReadonlySet<Seat> {
     const seats = new Set<Seat>();
     for (const ws of this.ctx.getWebSockets()) {
-      const socket = attachmentOf(ws)?.socket;
-      if (socket?.kind === 'seated') {
-        seats.add(socket.seat);
+      const seat = seatOf(ws);
+      if (seat !== null) {
+        seats.add(seat);
       }
     }
     return seats;

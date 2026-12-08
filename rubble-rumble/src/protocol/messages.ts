@@ -11,25 +11,35 @@ import { isRoomCode } from './roomCode';
  */
 export const PROTOCOL_VERSION = 1;
 
-/** Longest message either side accepts, in UTF-16 code units. A lobby message is well under 300. */
+/**
+ * Longest message either side accepts, in UTF-16 code units. The largest lobby message, a full
+ * `roomState` whose names JSON must escape, is under 400.
+ */
 export const MAX_MESSAGE_LENGTH = 1024;
 
 export const MAX_PLAYER_NAME_LENGTH = 16;
-export const MAX_SEATS = 6;
+/** Seats 1 to 6: a room holds at most 6 players. */
+export const SEATS = [1, 2, 3, 4, 5, 6] as const;
+export const MAX_SEATS = SEATS.length;
 
 export const ERROR_CODES = ['invalidMessage', 'protocolMismatch', 'roomNotFound', 'roomFull'] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
-const seatSchema = z.literal([1, 2, 3, 4, 5, 6]);
+const seatSchema = z.literal(SEATS);
 export type Seat = z.output<typeof seatSchema>;
 
-/** A name of 1 to 16 characters once trimmed, with no control characters. */
+/**
+ * A name of 1 to 16 characters once trimmed, with at least one visible character, no control
+ * characters, no lone surrogates, and no bidi overrides or isolates (which would show a name
+ * reversed or hide the next one).
+ */
 export const playerNameSchema = z
   .string()
   .trim()
   .min(1)
   .max(MAX_PLAYER_NAME_LENGTH)
-  .regex(/^[^\p{Cc}]+$/u);
+  .regex(/^[^\p{Cc}\p{Cs}\u202A-\u202E\u2066-\u2069]+$/u)
+  .regex(/[^\s\p{Cf}]/u);
 
 const roomCodeSchema = z.string().refine(isRoomCode);
 
@@ -78,7 +88,7 @@ function parseJson(text: string): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text) as unknown;
+    return JSON.parse(text);
   } catch {
     return undefined;
   }
@@ -87,8 +97,9 @@ function parseJson(text: string): unknown {
 const versionedSchema = z.object({ protocolVersion: z.number() });
 
 /**
- * Reads one message from a client. Any message that carries a `protocolVersion` other than ours is
- * a `protocolMismatch`, whatever else is wrong with it, so an old client always learns why.
+ * Reads one message from a client. A message within the size limit that carries a numeric
+ * `protocolVersion` other than ours is a `protocolMismatch`, whatever else is wrong with it, so an
+ * old client always learns why.
  */
 export function decodeClientMessage(text: string): DecodedClientMessage {
   const json = parseJson(text);

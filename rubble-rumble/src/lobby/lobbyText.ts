@@ -1,5 +1,6 @@
 import {
   MAX_PLAYER_NAME_LENGTH,
+  MAX_SEATS,
   playerNameSchema,
   type ErrorCode,
   type PlayerSummary,
@@ -11,7 +12,7 @@ const ERROR_TEXT: Readonly<Record<ErrorCode, string>> = {
   invalidMessage: 'The room server did not understand that. Try again.',
   protocolMismatch: 'This page is out of date. Reload it to play.',
   roomNotFound: 'No room has that code. Check it and try again.',
-  roomFull: 'That room is full: 6 players is the most.',
+  roomFull: `That room is full: ${MAX_SEATS} players is the most.`,
 };
 
 export const errorText = (code: ErrorCode): string => ERROR_TEXT[code];

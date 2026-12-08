@@ -5,17 +5,11 @@ import {
   type Seat,
   type ServerMessage,
 } from '../protocol/messages';
+import { byId } from '../dom';
+import { ROOM_CODE_LENGTH } from '../protocol/roomCode';
 import { checkCode, checkName, errorText, joinLink, playerLabel, roomCodeFromSearch } from './lobbyText';
 import { openRoom, type RoomClient } from './roomClient';
 import { ROOM_SERVER_URL } from './serverUrl';
-
-function byId<T extends HTMLElement>(id: string, type: abstract new () => T): T {
-  const element = document.getElementById(id);
-  if (!(element instanceof type)) {
-    throw new Error(`Missing or wrong element type: #${id}`);
-  }
-  return element;
-}
 
 const UNREACHABLE_TEXT = import.meta.env.DEV
   ? 'Could not reach the room server. Is npm run dev:rubble-server running?'
@@ -44,10 +38,10 @@ export function startLobby(): void {
   const status = byId('lobbyStatus', HTMLElement);
 
   nameInput.maxLength = MAX_PLAYER_NAME_LENGTH;
+  codeInput.maxLength = ROOM_CODE_LENGTH;
 
   let client: RoomClient | null = null;
   let mySeat: Seat | null = null;
-  let seated = false;
   let showedError = false;
 
   const say = (text: string): void => {
@@ -62,7 +56,6 @@ export function startLobby(): void {
   const showForm = (): void => {
     client = null;
     mySeat = null;
-    seated = false;
     setConnecting(false);
     roomView.hidden = true;
     formView.hidden = false;
@@ -87,7 +80,6 @@ export function startLobby(): void {
   const handleMessage = (message: ServerMessage): void => {
     switch (message.type) {
       case 'welcome':
-        seated = true;
         mySeat = message.seat;
         say('');
         break;
@@ -107,7 +99,7 @@ export function startLobby(): void {
     if (showedError) {
       return;
     }
-    say(seated ? 'Lost the connection to the room.' : UNREACHABLE_TEXT);
+    say(mySeat !== null ? 'Lost the connection to the room.' : UNREACHABLE_TEXT);
     showForm();
   };
 
@@ -120,7 +112,7 @@ export function startLobby(): void {
     }
     client?.close();
     showedError = false;
-    seated = false;
+    mySeat = null;
     setConnecting(true);
     say('Connecting...');
     client = openRoom(`${serverUrl}/rooms/${path}`, build(name.name), {
@@ -135,6 +127,12 @@ export function startLobby(): void {
 
   joinForm.addEventListener('submit', (event) => {
     event.preventDefault();
+    // Enter in the name field submits this form too; with no code typed, the player may mean Create room.
+    if (codeInput.value.trim() === '') {
+      say('Type a room code to join, or press Create room.');
+      codeInput.focus();
+      return;
+    }
     const code = checkCode(codeInput.value);
     if (!code.ok) {
       say(code.message);
