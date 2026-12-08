@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tetris clears full lines before it checks for game over.
 - Tetris no longer drops a piece several rows after you resume from a pause.
 - Tetris keeps your best score between visits.
+- Catalogue screenshots for Pro Court Squash 3D, Neon Doom Pit, Paperclips and Tetris (React) now
+  fit their screens, so the edges are no longer cut off.
 
 ### Security
 
