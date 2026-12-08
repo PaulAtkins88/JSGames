@@ -1,6 +1,13 @@
 import { DurableObject } from 'cloudflare:workers';
 import { encodeMessage, type Seat, type ServerMessage } from '../../../rubble-rumble/src/protocol/messages';
-import { handleDisconnect, handleMessage, type Broadcast, type RoomChange, type SocketState } from './room/connection';
+import {
+  handleDisconnect,
+  handleMessage,
+  isRecipient,
+  type Broadcast,
+  type RoomChange,
+  type SocketState,
+} from './room/connection';
 import { keepSeats, type Room } from './room/room';
 import type { Env } from './worker';
 
@@ -18,8 +25,8 @@ export type RoomIntent = 'create' | 'join';
 const ROOM_KEY = 'room';
 const NORMAL_CLOSURE = 1000;
 
-/** A fresh round seed: a uint32 from the runtime's secure random source. */
-const drawSeed = (): number => crypto.getRandomValues(new Uint32Array(1))[0] ?? 0;
+/** A uint32 from the runtime's secure random source, for round seeds and rubble gap columns. */
+const drawUint32 = (): number => crypto.getRandomValues(new Uint32Array(1))[0] ?? 0;
 
 /**
  * Only this class writes attachments, so the runtime's untyped value is always one of ours. This is
@@ -106,7 +113,7 @@ export class RoomObject extends DurableObject<Env> {
       attachment.roomCode,
       attachment.socket,
       typeof message === 'string' ? message : null,
-      drawSeed,
+      drawUint32,
     );
     if (outcome.socket !== attachment.socket) {
       ws.serializeAttachment({ ...attachment, socket: outcome.socket } satisfies SocketAttachment);
@@ -167,13 +174,13 @@ export class RoomObject extends DurableObject<Env> {
     }
   }
 
-  /** Sends each broadcast in order to every seated socket that is still in the room, skipping its `except` seat. */
+  /** Sends each broadcast in order to every seated socket that is still in the room, to the ones each names. */
   private broadcast(room: Room, broadcasts: readonly Broadcast[]): void {
     const seats = new Set(room.players.map((player) => player.seat));
-    for (const { message, except } of broadcasts) {
+    for (const { message, to } of broadcasts) {
       for (const ws of this.ctx.getWebSockets()) {
         const seat = seatOf(ws);
-        if (seat !== null && seat !== except && seats.has(seat)) {
+        if (seat !== null && seats.has(seat) && isRecipient(to, seat)) {
           send(ws, message);
         }
       }

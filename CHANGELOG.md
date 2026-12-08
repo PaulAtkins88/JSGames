@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Rubble Rumble line-clear attacks: clearing 2, 3 or 4 lines sends 1, 2 or 3 rows of rubble to the player you
+  aim at, after cancelling your own incoming rubble first. Aim with Tab, the keys 1 to 6 or a tap on their board,
+  and watch the incoming meter beside your board.
 - Catalogue links to Pro Court Squash 3D, Neon Doom Pit and Paperclips, which open in a new tab.
 - Tag filters (Arcade, Puzzle, 3D, Multiplayer, Idle) on the catalogue.
 - Snake: WASD keys, swipe controls on phones and turning corner sprites.

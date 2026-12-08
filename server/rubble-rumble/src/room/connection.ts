@@ -6,8 +6,11 @@ import {
   type Seat,
   type ServerMessage,
 } from '../../../../rubble-rumble/src/protocol/messages';
+import { BOARD_WIDTH } from '../../../../rubble-rumble/src/rules/cells';
 import { encodeBoard } from '../../../../rubble-rumble/src/protocol/boardRows';
+import type { Round } from './round';
 import {
+  aimInRound,
   createRoom,
   joinRoom,
   leaveRoom,
@@ -26,10 +29,28 @@ import {
 export type SocketState =
   { readonly kind: 'creating' } | { readonly kind: 'joining' } | { readonly kind: 'seated'; readonly seat: Seat };
 
-/** A message for every seated socket except the `except` seat (null to skip nobody). */
+/** Which seated sockets hear a broadcast. */
+export type Recipients =
+  | { readonly kind: 'everyone' }
+  | { readonly kind: 'allBut'; readonly seat: Seat }
+  | { readonly kind: 'only'; readonly seat: Seat };
+
+/** A message for the seated sockets its recipients name. */
 export interface Broadcast {
   readonly message: ServerMessage;
-  readonly except: Seat | null;
+  readonly to: Recipients;
+}
+
+/** Whether the socket at `seat` hears a broadcast to `recipients`. */
+export function isRecipient(recipients: Recipients, seat: Seat): boolean {
+  switch (recipients.kind) {
+    case 'everyone':
+      return true;
+    case 'allBut':
+      return seat !== recipients.seat;
+    case 'only':
+      return seat === recipients.seat;
+  }
 }
 
 /** What happened to the room. `room` is the same object when nothing changed, and null when there is none. */
@@ -48,7 +69,31 @@ export interface ConnectionOutcome extends RoomChange {
   readonly close: boolean;
 }
 
-const toAll = (message: ServerMessage): Broadcast => ({ message, except: null });
+const toAll = (message: ServerMessage): Broadcast => ({ message, to: { kind: 'everyone' } });
+
+const toOnly = (seat: Seat, message: ServerMessage): Broadcast => ({ message, to: { kind: 'only', seat } });
+
+/**
+ * What changed in each player's aim and incoming between two rounds, as messages for that player
+ * only, in seat order. A player who was not in `before` gets their aim and any incoming as new. No
+ * round after means the round is over: nothing is sent.
+ */
+export function roundChanges(before: Round | null, after: Round | null): readonly Broadcast[] {
+  if (after === null) {
+    return [];
+  }
+  return after.players.flatMap((player) => {
+    const was = before?.players.find((candidate) => candidate.seat === player.seat);
+    const changes: Broadcast[] = [];
+    if (player.aim !== null && player.aim !== was?.aim) {
+      changes.push(toOnly(player.seat, { type: 'aimChanged', seat: player.aim }));
+    }
+    if (player.incoming !== (was?.incoming ?? 0)) {
+      changes.push(toOnly(player.seat, { type: 'incoming', rows: player.incoming }));
+    }
+    return changes;
+  });
+}
 
 /** `roomState` after a change, led by `roundOver` when that change ended the round. */
 function afterChange(room: Room, roundEnd: RoundEnd | null): readonly Broadcast[] {
@@ -88,8 +133,9 @@ function lockOutcome(
   socket: SocketState,
   seat: Seat,
   message: Extract<ClientMessage, { type: 'lock' }>,
+  drawUint32: () => number,
 ): ConnectionOutcome {
-  const locked = lockInRound(room, seat, message);
+  const locked = lockInRound(room, seat, message, () => drawUint32() % BOARD_WIDTH);
   switch (locked.type) {
     case 'ignored':
       return changed(socket, room, []);
@@ -108,15 +154,21 @@ function lockOutcome(
     case 'accepted': {
       const boardChanged: Broadcast = {
         message: { type: 'boardChanged', seat, board: encodeBoard(locked.board) },
-        except: seat,
+        to: { kind: 'allBut', seat },
       };
       return {
         ...changed(socket, locked.room, [
           boardChanged,
+          ...roundChanges(room.round, locked.room.round),
           ...(locked.knockedOut ? afterChange(locked.room, locked.roundEnd) : []),
         ]),
         replies: [
-          { type: 'lockAccepted', pieceIndex: locked.pieceIndex, linesCleared: locked.linesCleared, effects: [] },
+          {
+            type: 'lockAccepted',
+            pieceIndex: locked.pieceIndex,
+            linesCleared: locked.linesCleared,
+            effects: locked.effects,
+          },
         ],
       };
     }
@@ -128,7 +180,7 @@ function handleSeated(
   room: Room,
   socket: SocketState & { readonly kind: 'seated' },
   message: ClientMessage,
-  drawSeed: () => number,
+  drawUint32: () => number,
 ): ConnectionOutcome {
   const { seat } = socket;
   switch (message.type) {
@@ -137,7 +189,7 @@ function handleSeated(
       return changed(socket, next, next === room ? [] : [toAll(roomStateMessage(next))]);
     }
     case 'startRound': {
-      const seed = drawSeed();
+      const seed = drawUint32();
       const started = startRound(room, seat, seed);
       if (started.type === 'refused') {
         return refuse(room, socket, started.code);
@@ -145,10 +197,15 @@ function handleSeated(
       return changed(socket, started.room, [
         toAll({ type: 'roundStarting', seed, countdownMs: COUNTDOWN_MS }),
         toAll(roomStateMessage(started.room)),
+        ...roundChanges(null, started.room.round),
       ]);
     }
     case 'lock':
-      return lockOutcome(room, socket, seat, message);
+      return lockOutcome(room, socket, seat, message, drawUint32);
+    case 'aim': {
+      const next = aimInRound(room, seat, message.seat);
+      return changed(socket, next, roundChanges(room.round, next.round));
+    }
     case 'createRoom':
     case 'joinRoom':
       return refuse(room, socket, 'invalidMessage');
@@ -157,14 +214,15 @@ function handleSeated(
 
 /**
  * Handles one frame from one socket on the room object whose code is `roomCode`. `text` is null for
- * a binary frame, which the protocol never uses. `drawSeed` gives a uint32 for a new round's seed.
+ * a binary frame, which the protocol never uses. `drawUint32` gives a uint32 from a secure random
+ * source, for round seeds and rubble gap columns.
  */
 export function handleMessage(
   room: Room | null,
   roomCode: string,
   socket: SocketState,
   text: string | null,
-  drawSeed: () => number,
+  drawUint32: () => number,
 ): ConnectionOutcome {
   const decoded = text === null ? null : decodeClientMessage(text);
   if (decoded === null) {
@@ -175,7 +233,7 @@ export function handleMessage(
   }
   const { message } = decoded;
   if (socket.kind === 'seated') {
-    return room === null ? refuse(room, socket, 'invalidMessage') : handleSeated(room, socket, message, drawSeed);
+    return room === null ? refuse(room, socket, 'invalidMessage') : handleSeated(room, socket, message, drawUint32);
   }
   if (socket.kind === 'creating' && message.type === 'createRoom' && room === null) {
     return seated(createRoom(roomCode, message.playerName), 1);
@@ -199,5 +257,11 @@ export function handleDisconnect(room: Room | null, socket: SocketState): RoomCh
   if (left.type === 'emptied') {
     return { room: null, broadcasts: [] };
   }
-  return { room: left.room, broadcasts: left.room === room ? [] : afterChange(left.room, left.roundEnd) };
+  if (left.room === room) {
+    return { room, broadcasts: [] };
+  }
+  return {
+    room: left.room,
+    broadcasts: [...afterChange(left.room, left.roundEnd), ...roundChanges(room.round, left.room.round)],
+  };
 }

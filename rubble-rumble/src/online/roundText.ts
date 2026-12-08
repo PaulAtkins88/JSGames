@@ -29,3 +29,12 @@ export const ROUND_ENDED_HEADING = 'The round is over';
 
 /** The text alternative for a mini board. */
 export const miniBoardLabel = (name: string, out: boolean): string => `${name}'s board${out ? ', out' : ''}`;
+
+export const AIM_TAG = 'Aim';
+
+/** The accessible name of a mini board's button. */
+export const aimButtonLabel = (name: string): string => `Aim at ${name}`;
+
+/** The meter's value as words: "No rubble incoming", "1 row of rubble incoming", "3 rows of rubble incoming". */
+export const incomingText = (rows: number): string =>
+  rows === 0 ? 'No rubble incoming' : `${rows} ${rows === 1 ? 'row' : 'rows'} of rubble incoming`;

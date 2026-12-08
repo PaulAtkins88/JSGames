@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { countdownLabel, GO_TEXT, miniBoardLabel, ROUND_ENDED_HEADING, roundOverHeading } from './roundText';
+import {
+  aimButtonLabel,
+  countdownLabel,
+  GO_TEXT,
+  incomingText,
+  miniBoardLabel,
+  ROUND_ENDED_HEADING,
+  roundOverHeading,
+} from './roundText';
 
 describe('countdownLabel', () => {
   it('counts whole seconds down, rounding up', () => {
@@ -39,5 +47,19 @@ describe('miniBoardLabel', () => {
 describe('ROUND_ENDED_HEADING', () => {
   it('is a plain statement that needs no winner', () => {
     expect(ROUND_ENDED_HEADING).toBe('The round is over');
+  });
+});
+
+describe('aimButtonLabel', () => {
+  it('names who the button aims at', () => {
+    expect(aimButtonLabel('Sam')).toBe('Aim at Sam');
+  });
+});
+
+describe('incomingText', () => {
+  it('says none, one row or several rows of rubble incoming', () => {
+    expect(incomingText(0)).toBe('No rubble incoming');
+    expect(incomingText(1)).toBe('1 row of rubble incoming');
+    expect(incomingText(3)).toBe('3 rows of rubble incoming');
   });
 });
