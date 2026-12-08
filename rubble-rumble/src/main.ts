@@ -91,8 +91,12 @@ let round: PlayerRound | null = null;
 let online: RoomSession | null = null;
 /** True from `roundStarting` until the room state that names who is in the round. */
 let awaitingPlayers = false;
-/** Who this player aims at, as the room server last said. The page only asks (`aim`); it never sets this itself. */
-let aim: Seat | null = null;
+/**
+ * Where Tab moves on from: the aim this player last asked for, or the one the room server last said,
+ * whichever came later. Quick Tabs then move on from a request whose reply is still on its way. The
+ * mini boards only ever show the server's aim.
+ */
+let aimFrom: Seat | null = null;
 let countdownEndsAt = 0;
 let goTimer: number | undefined;
 let accumulatedTime = 0;
@@ -152,13 +156,16 @@ function showIncoming(rows: number): void {
 }
 
 function showAim(seat: Seat | null): void {
-  aim = seat;
+  aimFrom = seat;
   miniBoards.markAim(seat);
 }
 
 /** Asks the room server to aim at `seat`; the aim shows once it answers with `aimChanged`. */
 function sendAim(seat: Seat): void {
-  online?.send({ type: 'aim', seat });
+  if (online !== null) {
+    aimFrom = seat;
+    online.send({ type: 'aim', seat });
+  }
 }
 
 /** Clears what an online round left on the board: the overlay, countdown, status, meter and mini boards. */
@@ -179,6 +186,9 @@ function setRound(next: PlayerRound): void {
   round = next;
   showLines();
   if (next.state.kind === 'knockedOut' && phase !== 'over') {
+    // Out of the round: the server sends no more aim or incoming, and any rows waiting have landed.
+    showAim(null);
+    showIncoming(0);
     phase = 'over';
     showOverlay(KNOCKED_OUT_HEADING, mode === 'online' ? WATCHING_TEXT : '');
     syncButtons();
@@ -288,6 +298,7 @@ function endOnlineRound(heading: string): void {
   online = null;
   showAim(null);
   showIncoming(0);
+  miniBoards.stopAiming();
   phase = 'over';
   window.clearTimeout(goTimer);
   showCountdown('');
@@ -431,24 +442,24 @@ function changeAim(event: KeyboardEvent): boolean {
   if (!aiming) {
     return false;
   }
-  if (event.key === 'Tab' && !event.shiftKey) {
-    event.preventDefault();
-    const seat = tabAim(players, mySeat, aim);
-    if (seat !== null) {
-      sendAim(seat);
-    }
-    return true;
+  if (event.shiftKey) {
+    return false;
   }
-  const digit = Number(event.key);
-  if (!event.shiftKey && event.key.length === 1 && isSeat(digit)) {
-    event.preventDefault();
-    const seat = seatAim(players, mySeat, digit);
-    if (seat !== null) {
-      sendAim(seat);
+  let seat: Seat | null;
+  if (event.key === 'Tab') {
+    seat = tabAim(players, mySeat, aimFrom);
+  } else {
+    const digit = Number(event.key);
+    if (event.key.length !== 1 || !isSeat(digit)) {
+      return false;
     }
-    return true;
+    seat = seatAim(players, mySeat, digit);
   }
-  return false;
+  event.preventDefault();
+  if (seat !== null) {
+    sendAim(seat);
+  }
+  return true;
 }
 
 window.addEventListener('keydown', (event) => {

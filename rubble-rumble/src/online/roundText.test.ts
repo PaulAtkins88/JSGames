@@ -52,7 +52,8 @@ describe('ROUND_ENDED_HEADING', () => {
 
 describe('aimButtonLabel', () => {
   it('names who the button aims at', () => {
-    expect(aimButtonLabel('Sam')).toBe('Aim at Sam');
+    expect(aimButtonLabel('Sam', false)).toBe('Aim at Sam');
+    expect(aimButtonLabel('Sam', true)).toBe('Sam is out');
   });
 });
 

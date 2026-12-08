@@ -61,6 +61,7 @@ export class MiniBoards {
       const out = !isInRound(players, seat);
       mini.item.classList.toggle('rubble__mini--out', out);
       mini.button.disabled = out;
+      mini.button.setAttribute('aria-label', aimButtonLabel(mini.name, out));
       mini.canvas.setAttribute('aria-label', miniBoardLabel(mini.name, out));
     }
   }
@@ -71,6 +72,14 @@ export class MiniBoards {
       const aimed = boardSeat === seat;
       mini.button.setAttribute('aria-pressed', String(aimed));
       mini.item.classList.toggle('rubble__mini--aimed', aimed);
+    }
+  }
+
+  /** The round is over: nobody can be aimed at, so every board stops being a live button. */
+  stopAiming(): void {
+    this.markAim(null);
+    for (const mini of this.#boards.values()) {
+      mini.button.disabled = true;
     }
   }
 
@@ -112,7 +121,7 @@ function createMiniBoard(name: string): MiniBoard {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'rubble__mini-button';
-  button.setAttribute('aria-label', aimButtonLabel(name));
+  button.setAttribute('aria-label', aimButtonLabel(name, false));
   button.setAttribute('aria-pressed', 'false');
   button.append(screen, caption);
 

@@ -6,8 +6,8 @@ import {
   type Seat,
   type ServerMessage,
 } from '../../../../rubble-rumble/src/protocol/messages';
-import { BOARD_WIDTH } from '../../../../rubble-rumble/src/rules/cells';
 import { encodeBoard } from '../../../../rubble-rumble/src/protocol/boardRows';
+import { BOARD_WIDTH } from '../../../../rubble-rumble/src/rules/cells';
 import type { Round } from './round';
 import {
   aimInRound,
@@ -262,6 +262,7 @@ export function handleDisconnect(room: Room | null, socket: SocketState): RoomCh
   }
   return {
     room: left.room,
-    broadcasts: [...afterChange(left.room, left.roundEnd), ...roundChanges(room.round, left.room.round)],
+    // Aim changes first, as after a lock, so the page moves its aim before it dims the leaver's board.
+    broadcasts: [...roundChanges(room.round, left.room.round), ...afterChange(left.room, left.roundEnd)],
   };
 }

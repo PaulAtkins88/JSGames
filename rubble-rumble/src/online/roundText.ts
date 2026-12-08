@@ -32,8 +32,8 @@ export const miniBoardLabel = (name: string, out: boolean): string => `${name}'s
 
 export const AIM_TAG = 'Aim';
 
-/** The accessible name of a mini board's button. */
-export const aimButtonLabel = (name: string): string => `Aim at ${name}`;
+/** The accessible name of a mini board's button: the button hides its canvas's label, so it says when they are out. */
+export const aimButtonLabel = (name: string, out: boolean): string => (out ? `${name} is out` : `Aim at ${name}`);
 
 /** The meter's value as words: "No rubble incoming", "1 row of rubble incoming", "3 rows of rubble incoming". */
 export const incomingText = (rows: number): string =>

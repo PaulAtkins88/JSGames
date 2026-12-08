@@ -457,11 +457,11 @@ describe('handleDisconnect mid-round', () => {
     expect(room.players).toEqual([expect.objectContaining({ seat: 1, tally: 1 })]);
   });
 
-  it('sends roomState, then the new aim of whoever aimed at the leaver, when the round goes on', () => {
+  it('sends the new aim of whoever aimed at the leaver, then roomState, when the round goes on', () => {
     const change = handleDisconnect(playingRoom(3), seatedAt(3));
     expect(change.broadcasts).toEqual([
-      all(roomStateMessage(roomAfter(change))),
       only(2, { type: 'aimChanged', seat: 1 }),
+      all(roomStateMessage(roomAfter(change))),
     ]);
   });
 
@@ -469,8 +469,8 @@ describe('handleDisconnect mid-round', () => {
     // Seat 2 aims at 3 and seat 1 at 2: when 2 leaves, seat 1 moves on to 3.
     const change = handleDisconnect(playingRoom(3), seatedAt(2));
     expect(change.broadcasts).toEqual([
-      all(roomStateMessage(roomAfter(change))),
       only(1, { type: 'aimChanged', seat: 3 }),
+      all(roomStateMessage(roomAfter(change))),
     ]);
   });
 });

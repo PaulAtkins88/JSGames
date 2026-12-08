@@ -88,6 +88,22 @@ export function setAim(round: Round, seat: Seat, target: Seat): Round {
   };
 }
 
+interface IncomingLanding {
+  readonly board: Board;
+  readonly overflowed: boolean;
+  readonly effects: readonly BoardEffect[];
+}
+
+/** Lands `incoming` rubble rows on a board, one drawn gap column each, as the effects the page replays. */
+function landIncoming(board: Board, incoming: number, drawGapColumn: () => number): IncomingLanding {
+  if (incoming === 0) {
+    return { board, overflowed: false, effects: [] };
+  }
+  const gapColumns = Array.from({ length: incoming }, () => drawGapColumn());
+  const landed = addRubbleRows(board, gapColumns);
+  return { ...landed, effects: [{ kind: 'rubbleRows', gapColumns }] };
+}
+
 /**
  * Checks one lock from `seat` with the shared placement rules and, when it passes, locks it. The
  * lock's line clear first cancels the locker's own incoming and sends the rest to their aim, then
@@ -112,18 +128,7 @@ export function lockForSeat(
   }
   const locked = lockAndClear(player.board, checked.piece);
   const { incoming, sent } = cancelIncoming(attackRows(locked.linesCleared), player.incoming);
-
-  let board = locked.board;
-  let overflowed = false;
-  const effects: BoardEffect[] = [];
-  if (incoming > 0) {
-    const gapColumns = Array.from({ length: incoming }, drawGapColumn);
-    const landed = addRubbleRows(board, gapColumns);
-    board = landed.board;
-    overflowed = landed.overflowed;
-    effects.push({ kind: 'rubbleRows', gapColumns });
-  }
-
+  const { board, overflowed, effects } = landIncoming(locked.board, incoming, drawGapColumn);
   const updated: RoundPlayer = { ...player, board, nextPieceIndex: nextPieceIndex + 1, incoming: 0 };
   const knockedOut = overflowed || spawnPiece(board, pieceAt(round.seed, nextPieceIndex + 1)) === null;
   const players = round.players.map((candidate) => {
