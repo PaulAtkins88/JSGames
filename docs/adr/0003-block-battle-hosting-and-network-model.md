@@ -1,6 +1,6 @@
 # ADR 0003: Block Battle hosting and network model
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 08/12/2026
 - **Research:** [docs/research/block-battle.md](../research/block-battle.md)
 
@@ -52,11 +52,11 @@ can be event-driven; and network latency only delays what others see, never your
 Left open: a bot that plays perfect placements. The per-piece time floor limits it, which is
 enough for a game among friends.
 
-## Decision 2: hosting (proposed)
+## Decision 2: hosting
 
 ### Options considered
 
-#### A. Cloudflare Durable Objects, Free plan (recommended)
+#### A. Cloudflare Durable Objects, Free plan (chosen)
 
 One Durable Object per room, named by the room code, behind a small Worker. The page stays on
 Amplify and connects with a WebSocket URL passed to Vite as `VITE_BLOCK_BATTLE_URL`.
@@ -125,18 +125,38 @@ graceful drain and `ServerWaker`.
 - **Peer-to-peer (WebRTC).** Still needs a server to meet, and no player can be trusted with the
   others' boards.
 
-## Proposed decision
+## Decision
 
-**Option A**, Cloudflare Durable Objects on the Free plan, with **Decision 1**. Paul decides; if he
-prefers one vendor, Option B with the same network model is the fallback.
+**Option A**, Cloudflare Durable Objects on the Free plan, with **Decision 1**, chosen by Paul on
+08/12/2026. If Option A ever has to be replaced, Option B with the same network model is the
+fallback.
 
-## Consequences (if accepted)
+### Cost guardrails
+
+The aim is that this game can never produce a surprise bill.
+
+- **Stay on the Workers Free plan, with no payment method on the Cloudflare account.** The Free plan
+  has hard daily limits (100,000 requests and 13,000 GB-seconds a day for Durable Objects). When a
+  limit is reached, requests fail until the limits reset at 00:00 UTC; nothing is charged. The worst
+  case is that the game stops working until the next day, not an invoice.
+- **No AWS resources for this game.** The room server, its storage and its timers all run on
+  Cloudflare, so it adds nothing to the AWS bill. The existing AWS monthly cost budget (US$5, with
+  email alerts) keeps watching the Tetris high scores backend.
+- **Watch it for three months.** Paul checks the Workers and Durable Objects usage in the
+  Cloudflare dashboard once a month after launch. **Review this ADR on 08/03/2027**, or sooner if
+  the game hits a daily limit.
+- **Moving to Workers Paid (US$5, about A$7.62, a month) is a new decision.** It needs a payment
+  method, so it would also need a Cloudflare usage notification and a note in this ADR before it
+  happens.
+
+## Consequences
 
 - A new folder `server/block-battle/` (Worker, room object, pure room rules with tests) and dev
   dependencies `wrangler`, the Workers types and `zod`. `npm run typecheck` and `npm test` cover it.
-- Paul creates a Cloudflare account and connects the deploy once; the Amplify console gets
-  `VITE_BLOCK_BATTLE_URL`. A usage alert on the Cloudflare account replaces the AWS budget alarm
-  for this part.
+- Paul creates a Cloudflare account (Free plan, no card) and connects the deploy once; the Amplify
+  console gets `VITE_BLOCK_BATTLE_URL`.
+- If abuse uses up the daily Free limits, the game is down until 00:00 UTC (11 am in Sydney during
+  daylight saving). The room server's rate limits and failed-join limits make that unlikely.
 - The Worker and the page deploy separately. The protocol version makes a mismatch fail cleanly
   with `protocolMismatch`, and the server is deployed first when the protocol changes.
 - The room server only accepts the origin `https://games.paulatkins.com.au` (and

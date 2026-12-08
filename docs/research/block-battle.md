@@ -2,7 +2,7 @@
 
 - **Date:** 08/12/2026
 - **Status:** research only, no game code yet. The hosting and network decision is
-  [ADR 0003](../adr/0003-block-battle-hosting-and-network-model.md) (Proposed).
+  [ADR 0003](../adr/0003-block-battle-hosting-and-network-model.md) (Accepted 08/12/2026: Cloudflare Durable Objects).
 - **Working title:** _Block Battle_. This is a placeholder. The game needs its own name before it
   ships (see [Naming](#naming)).
 
@@ -36,7 +36,7 @@ rules, and it does not use "Tetris" or "Tetri-" in any name.
   lag. Each time a piece locks, it sends where the piece landed. The server checks the placement
   against its own copy of the board with the same pure rules, then works out line clears, specials
   and attacks itself. About one message a second per player, not 20 to 60.
-- **Proposed host:** Cloudflare Durable Objects, one object per room. About A$0 a month at hobby
+- **Chosen host:** Cloudflare Durable Objects, one object per room. About A$0 a month at hobby
   traffic, no one-minute wake, and rooms run near Australia. Runner-up: AWS API Gateway WebSocket
   in the existing Amplify backend (about A$3 a month, one vendor, but harder room logic).
 - **Build:** ten tracer-bullet slices, from shared pure rules and a solo board to a deployed
@@ -496,6 +496,9 @@ Prices are in AUD at **A$1.524 per US$1** (RBA, 08/12/2026: 0.6561 USD per AUD) 
 
 ### Recommendation
 
+Paul accepted this on 08/12/2026 (ADR 0003), with cost guardrails: the Free plan, no card on the
+Cloudflare account, and a three-month usage review.
+
 **Cloudflare Durable Objects on the Free plan, one object per room**, with the browser page served
 by Amplify as now. It costs nothing at this traffic, has no one-minute wake, runs near Australia,
 and the one-object-per-room model matches the game exactly: in-memory state, one message at a time,
@@ -511,8 +514,8 @@ the shared hours make it the weakest player experience.
 Tracer-bullet slices: each one is thin, runs end to end and can be demoed. They are written so they
 can become GitHub issues; none are filed. Every slice ends with `npm run verify` green.
 
-1. **Pick the name and accept ADR 0003.** Paul chooses the game's name (see [Naming](#naming)) and
-   the host. Rename _Block Battle_ in these docs and add the terms (round, match, lock, charge,
+1. **Pick the name.** Paul chooses the game's name (see [Naming](#naming)); ADR 0003 is already
+   accepted. Rename _Block Battle_ in these docs and add the terms (round, match, lock, charge,
    bank, aim, incoming, rubble, host, seat) to `CONTEXT.md`.
 2. **Shared block rules.** Add `src/shared/blocks/`: `Grid<C>` with the size taken from the grid,
    tetromino shapes and rotation, and a pure falling-piece module. Add the battle rules in
@@ -527,10 +530,10 @@ can become GitHub issues; none are filed. Every slice ends with `npm run verify`
 5. **Two players, one round.** `setReady`, `startRound` (host), a shared seed, `lock` checked by the
    server, `boardChanged` drawn as mini boards, `playerOut` and `roundOver`. Plain vitest tests for
    the pure room rules; one test with two clients against the local server.
-6. **Deploy the tracer.** Paul creates the Cloudflare account; deploy the Worker from `main`; pass
-   its URL to the Vite build as `VITE_BLOCK_BATTLE_URL` in the Amplify console; origin check for
-   `https://games.paulatkins.com.au`; a budget or usage alert. Two people on two networks finish a
-   round. Add the `GAMES` entry (`multiplayer` tag), a thumbnail and a CHANGELOG bullet.
+6. **Deploy the tracer.** Paul creates the Cloudflare account (Free plan, no card); deploy the
+   Worker from `main`; pass its URL to the Vite build as `VITE_BLOCK_BATTLE_URL` in the Amplify
+   console; origin check for `https://games.paulatkins.com.au`; the cost guardrails in ADR 0003.
+   Two people on two networks finish a round. Add the `GAMES` entry (`multiplayer` tag), a thumbnail and a CHANGELOG bullet.
 7. **Line-clear attacks.** Rubble rows to the aimed opponent, the incoming queue that lands after
    the next lock, the incoming meter, and aiming by key and by tap.
 8. **Charges.** Charge placement after clears, banking, `useCharge` and `cycleBank`, and the eight
