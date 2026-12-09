@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createBoard } from '../rules/cells';
+import { BOARD_HEIGHT, BOARD_WIDTH, createBoard } from '../rules/cells';
+import { MAX_INCOMING_ROWS } from '../rules/rubble';
 import { encodeBoard } from './boardRows';
 import {
   decodeClientMessage,
@@ -40,6 +41,7 @@ describe('decodeClientMessage', () => {
     { type: 'setReady', ready: true },
     { type: 'startRound' },
     { type: 'lock', pieceIndex: 0, rotation: 3, row: 18, col: -1 },
+    { type: 'aim', seat: 4 },
   ])('reads $type', (message) => {
     expect(decodeClientMessage(json(message))).toEqual({ ok: true, message });
   });
@@ -72,6 +74,8 @@ describe('decodeClientMessage', () => {
     ['setReady without a flag', json({ type: 'setReady' })],
     ['a lock with a rotation of 4', json({ type: 'lock', pieceIndex: 0, rotation: 4, row: 0, col: 0 })],
     ['a lock with a negative piece index', json({ type: 'lock', pieceIndex: -1, rotation: 0, row: 0, col: 0 })],
+    ['an aim at seat 7', json({ type: 'aim', seat: 7 })],
+    ['an aim without a seat', json({ type: 'aim' })],
     ['a lock with a fractional row', json({ type: 'lock', pieceIndex: 0, rotation: 0, row: 1.5, col: 0 })],
   ])('gives invalidMessage for %s', (_, text) => {
     expect(decodeClientMessage(text)).toEqual({ ok: false, code: 'invalidMessage' });
@@ -93,6 +97,11 @@ describe('decodeServerMessage', () => {
     },
     { type: 'roundStarting', seed: 0xffff_ffff, countdownMs: 3000 },
     { type: 'lockAccepted', pieceIndex: 4, linesCleared: 2, effects: [] },
+    { type: 'lockAccepted', pieceIndex: 4, linesCleared: 2, effects: [{ kind: 'rubbleRows', gapColumns: [0] }] },
+    { type: 'lockAccepted', pieceIndex: 4, linesCleared: 2, effects: [{ kind: 'rubbleRows', gapColumns: [9, 3] }] },
+    { type: 'aimChanged', seat: 3 },
+    { type: 'incoming', rows: 0 },
+    { type: 'incoming', rows: MAX_INCOMING_ROWS },
     { type: 'lockRejected', pieceIndex: 5, reason: 'unreachable', board: encodeBoard(createBoard()) },
     { type: 'boardChanged', seat: 2, board: encodeBoard(createBoard()) },
     { type: 'roundOver', winner: 1 },
@@ -127,6 +136,30 @@ describe('decodeServerMessage', () => {
       decodeServerMessage(json({ type: 'lockAccepted', pieceIndex: 0, linesCleared: 0, effects: [{}] })),
     ).toBeNull();
     expect(decodeServerMessage('{')).toBeNull();
+  });
+
+  const accepted = (gapColumns: readonly number[]): string =>
+    json({
+      type: 'lockAccepted',
+      pieceIndex: 0,
+      linesCleared: 0,
+      effects: [{ kind: 'rubbleRows', gapColumns }],
+    });
+
+  it('accepts rubble rows of 1 to 20 gap columns and rejects 0, 21, or a column outside the board', () => {
+    expect(decodeServerMessage(accepted([0]))).not.toBeNull();
+    expect(decodeServerMessage(accepted(Array.from({ length: BOARD_HEIGHT }, () => 5)))).not.toBeNull();
+    expect(decodeServerMessage(accepted([]))).toBeNull();
+    expect(decodeServerMessage(accepted(Array.from({ length: BOARD_HEIGHT + 1 }, () => 5)))).toBeNull();
+    expect(decodeServerMessage(accepted([BOARD_WIDTH]))).toBeNull();
+    expect(decodeServerMessage(accepted([-1]))).toBeNull();
+  });
+
+  it('bounds aimChanged and incoming', () => {
+    expect(decodeServerMessage(json({ type: 'aimChanged', seat: 0 }))).toBeNull();
+    expect(decodeServerMessage(json({ type: 'incoming', rows: -1 }))).toBeNull();
+    expect(decodeServerMessage(json({ type: 'incoming', rows: MAX_INCOMING_ROWS + 1 }))).toBeNull();
+    expect(decodeServerMessage(json({ type: 'incoming', rows: 1.5 }))).toBeNull();
   });
 });
 

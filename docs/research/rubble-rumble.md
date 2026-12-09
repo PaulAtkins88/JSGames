@@ -206,7 +206,9 @@ and the words in bold are defined in `CONTEXT.md`.
   attacks and charges fired at others go to the aim.
 - **Line-clear attacks:** clearing 2, 3 or 4 lines at once makes 1, 2 or 3 **rubble** rows (grey
   rows with one gap). They first **cancel** rows in your own incoming; the rest go to your aim. A
-  single line makes nothing.
+  single line makes nothing. The server picks each row's gap column when the rows land and sends
+  them in `lockAccepted`, which the page waits for before it spawns the next piece. Rubble that
+  pushes a block off the top of the board knocks the player out.
 - **Charges (our specials):** every 2 lines you clear puts a **charge** on a random block already in
   your stack. Clear a row that holds a charge and it goes into your **bank** (up to 5; extras are
   lost). Fire the front charge at your aim (`E`) or on yourself (`Q`), or cycle the bank (`R`).

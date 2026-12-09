@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { BOARD_HEIGHT, BOARD_WIDTH } from '../rules/cells';
+import { MAX_INCOMING_ROWS } from '../rules/rubble';
 import { boardRowsSchema } from './boardRows';
 import { isRoomCode } from './roomCode';
 
@@ -107,12 +109,19 @@ const lockSchema = z.object({
   col: z.int(),
 });
 
+/**
+ * Aim at another player in the round. The server ignores a seat that is not in the round, or is the
+ * sender's own, and answers a real change with `aimChanged`.
+ */
+const aimSchema = z.object({ type: z.literal('aim'), seat: seatSchema });
+
 export const clientMessageSchema = z.discriminatedUnion('type', [
   createRoomSchema,
   joinRoomSchema,
   setReadySchema,
   startRoundSchema,
   lockSchema,
+  aimSchema,
 ]);
 export type ClientMessage = z.output<typeof clientMessageSchema>;
 
@@ -155,17 +164,43 @@ const roundStartingSchema = z
   .readonly();
 
 /**
+ * The player's incoming landed as rubble rows, one gap column each, picked by the server. They are
+ * pushed up from the bottom with `addRubbleRows` (`rules/rubble.ts`), the first column on the highest row.
+ */
+const rubbleRowsSchema = z
+  .object({
+    kind: z.literal('rubbleRows'),
+    gapColumns: z
+      .array(
+        z
+          .int()
+          .min(0)
+          .max(BOARD_WIDTH - 1),
+      )
+      .min(1)
+      .max(BOARD_HEIGHT)
+      .readonly(),
+  })
+  .readonly();
+
+/** One change the server made to the player's board after a lock, with every random choice made. */
+const boardEffectSchema = z.discriminatedUnion('kind', [rubbleRowsSchema]);
+export type BoardEffect = z.output<typeof boardEffectSchema>;
+
+/** Effects in one `lockAccepted`: today at most the landing of the player's incoming. */
+const MAX_EFFECTS = 1;
+
+/**
  * The server took the lock of `pieceIndex` and cleared `linesCleared` rows. The page spawns the next
- * piece only after this reply, so that changes the server makes after a lock land first. `effects`
- * is where they will come, with every random choice made: rubble rows and their gap columns from #24
- * onwards. It is always empty until then.
+ * piece only after this reply, so that changes the server makes after a lock land first: the page
+ * applies `effects` in order to its board, then spawns.
  */
 const lockAcceptedSchema = z
   .object({
     type: z.literal('lockAccepted'),
     pieceIndex: z.int().nonnegative(),
     linesCleared: z.int().min(0).max(4),
-    effects: z.tuple([]).readonly(),
+    effects: z.array(boardEffectSchema).max(MAX_EFFECTS).readonly(),
   })
   .readonly();
 
@@ -187,6 +222,20 @@ const boardChangedSchema = z
   .object({ type: z.literal('boardChanged'), seat: seatSchema, board: boardRowsSchema })
   .readonly();
 
+/**
+ * This player's aim changed: at the start of a round, after their `aim`, or because the player they
+ * aimed at is out of the round. Only the player whose aim it is gets it.
+ */
+const aimChangedSchema = z.object({ type: z.literal('aimChanged'), seat: seatSchema }).readonly();
+
+/**
+ * Rubble rows waiting to land on this player: the incoming meter. Sent to that player only, whenever
+ * the count changes: an attack arrives, a line clear cancels some, or it lands after a lock.
+ */
+const incomingSchema = z
+  .object({ type: z.literal('incoming'), rows: z.int().min(0).max(MAX_INCOMING_ROWS) })
+  .readonly();
+
 /** The round is over. `winner` is the last player standing, or null when nobody is left in it. */
 const roundOverSchema = z.object({ type: z.literal('roundOver'), winner: seatSchema.nullable() }).readonly();
 
@@ -199,6 +248,8 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   lockAcceptedSchema,
   lockRejectedSchema,
   boardChangedSchema,
+  aimChangedSchema,
+  incomingSchema,
   roundOverSchema,
   errorSchema,
 ]);

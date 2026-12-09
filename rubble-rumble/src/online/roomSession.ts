@@ -6,7 +6,17 @@ export type RoomState = Extract<ServerMessage, { type: 'roomState' }>;
 /** The messages the board plays a round from. The lobby passes them on to the board's `RoundListener`. */
 export type RoundMessage = Extract<
   ServerMessage,
-  { type: 'roomState' | 'roundStarting' | 'lockAccepted' | 'lockRejected' | 'boardChanged' | 'roundOver' }
+  {
+    type:
+      | 'roomState'
+      | 'roundStarting'
+      | 'lockAccepted'
+      | 'lockRejected'
+      | 'boardChanged'
+      | 'aimChanged'
+      | 'incoming'
+      | 'roundOver';
+  }
 >;
 
 /** The board's side of an online round. `main.ts` implements it; the lobby calls it. */

@@ -161,7 +161,7 @@ const topOut = (start: Room, seat: Seat): Extract<LockOutcome, { type: 'accepted
     if (!placement) {
       throw new Error('seat is not in the round');
     }
-    const outcome = lockInRound(room, seat, placement);
+    const outcome = lockInRound(room, seat, placement, () => 0);
     if (outcome.type !== 'accepted') {
       throw new Error(`expected accepted, got ${outcome.type}`);
     }
@@ -243,13 +243,13 @@ describe('a round in a room', () => {
 
   it('ignores a lock when there is no round or the seat is not in it', () => {
     const room = roomOf('A', 'B');
-    expect(lockInRound(room, 1, { pieceIndex: 0, rotation: 0, row: 0, col: 0 })).toEqual({ type: 'ignored' });
+    expect(lockInRound(room, 1, { pieceIndex: 0, rotation: 0, row: 0, col: 0 }, () => 0)).toEqual({ type: 'ignored' });
     const playing = playingRoom('A', 'B');
     const joined = joinRoom(playing, 'Late');
     if (joined.type !== 'seated') {
       throw new Error('expected a seat');
     }
-    expect(lockInRound(joined.room, joined.seat, { pieceIndex: 0, rotation: 0, row: 0, col: 0 })).toEqual({
+    expect(lockInRound(joined.room, joined.seat, { pieceIndex: 0, rotation: 0, row: 0, col: 0 }, () => 0)).toEqual({
       type: 'ignored',
     });
   });

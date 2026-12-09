@@ -2,6 +2,7 @@ import { landingPiece, movePiece, rotatePiece, spawnPiece, type ActivePiece } fr
 import { pieceAt } from './rules/bag';
 import { createBoard, type Board } from './rules/cells';
 import { lockAndClear } from './rules/lock';
+import { addRubbleRows } from './rules/rubble';
 
 /**
  * Where one player's round stands. `locked` is a piece already written into the board, waiting for
@@ -71,6 +72,18 @@ export function spawnNext(round: PlayerRound): PlayerRound {
   }
   const pieceIndex = round.pieceIndex + 1;
   return { ...round, pieceIndex, state: spawnAt(round.board, round.seed, pieceIndex) };
+}
+
+/**
+ * Pushes rubble rows (one per gap column) up from the bottom of a locked round's board, before the
+ * next piece spawns. A solid square pushed off the top knocks the player out. Anything else is left as it is.
+ */
+export function landRubble(round: PlayerRound, gapColumns: readonly number[]): PlayerRound {
+  if (round.state.kind !== 'locked') {
+    return round;
+  }
+  const { board, overflowed } = addRubbleRows(round.board, gapColumns);
+  return overflowed ? { ...round, board, state: { kind: 'knockedOut' } } : { ...round, board };
 }
 
 /**
