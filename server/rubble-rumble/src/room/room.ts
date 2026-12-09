@@ -1,5 +1,6 @@
 import {
   SEATS,
+  type BoardEffect,
   type ErrorCode,
   type LockRejection,
   type PlayerSummary,
@@ -8,7 +9,7 @@ import {
 } from '../../../../rubble-rumble/src/protocol/messages';
 import type { Board } from '../../../../rubble-rumble/src/rules/cells';
 import type { Placement } from '../../../../rubble-rumble/src/rules/placement';
-import { isInRound, lockForSeat, removeFromRound, newRound, type Round } from './round';
+import { isInRound, lockForSeat, newRound, removeFromRound, setAim, type Round } from './round';
 
 /** A player in the room. `inRound` is not stored: it is derived from `Room.round`. */
 export interface RoomPlayer {
@@ -65,6 +66,7 @@ export type LockOutcome =
       readonly pieceIndex: number;
       readonly linesCleared: number;
       readonly board: Board;
+      readonly effects: readonly BoardEffect[];
       readonly knockedOut: boolean;
       readonly roundEnd: RoundEnd | null;
     };
@@ -147,11 +149,11 @@ export function startRound(room: Room, seat: Seat, seed: number): StartOutcome {
 }
 
 /** One lock from a seat in the round. A knockout that leaves one player ends the round with that player winning. */
-export function lockInRound(room: Room, seat: Seat, placement: Placement): LockOutcome {
+export function lockInRound(room: Room, seat: Seat, placement: Placement, drawGapColumn: () => number): LockOutcome {
   if (room.round === null) {
     return { type: 'ignored' };
   }
-  const outcome = lockForSeat(room.round, seat, placement);
+  const outcome = lockForSeat(room.round, seat, placement, drawGapColumn);
   switch (outcome.type) {
     case 'notInRound':
       return { type: 'ignored' };
@@ -165,11 +167,21 @@ export function lockInRound(room: Room, seat: Seat, placement: Placement): LockO
         pieceIndex: outcome.pieceIndex,
         linesCleared: outcome.linesCleared,
         board: outcome.board,
+        effects: outcome.effects,
         knockedOut: outcome.knockedOut,
         roundEnd: settled.roundEnd,
       };
     }
   }
+}
+
+/** Aims a player in the round at another. The same room comes back when there is no round or nothing changes. */
+export function aimInRound(room: Room, seat: Seat, target: Seat): Room {
+  if (room.round === null) {
+    return room;
+  }
+  const round = setAim(room.round, seat, target);
+  return round === room.round ? room : { ...room, round };
 }
 
 /**

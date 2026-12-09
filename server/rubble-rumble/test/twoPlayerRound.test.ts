@@ -187,6 +187,9 @@ describe('two players play one round against the local room server', () => {
           [true, false],
         ]);
       }
+      // Each player is told who they aim at: the seat after their own.
+      expect(await host.next('aimChanged')).toEqual({ type: 'aimChanged', seat: 2 });
+      expect(await guest.next('aimChanged')).toEqual({ type: 'aimChanged', seat: 1 });
 
       // Seat 1 locks the wrong piece and is given the server's board and next piece.
       const { seed } = hostStart;

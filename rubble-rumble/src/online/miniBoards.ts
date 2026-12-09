@@ -2,26 +2,33 @@ import type { PlayerSummary, Seat } from '../protocol/messages';
 import { BOARD_HEIGHT, BOARD_WIDTH, type Board } from '../rules/cells';
 import { context2d, drawBoard } from '../boardView';
 import { isInRound } from './onlinePlay';
-import { miniBoardLabel } from './roundText';
+import { AIM_TAG, aimButtonLabel, miniBoardLabel } from './roundText';
 
 const MINI_CELL_SIZE = 12;
 
 interface MiniBoard {
   readonly name: string;
   readonly item: HTMLLIElement;
+  readonly button: HTMLButtonElement;
   readonly canvas: HTMLCanvasElement;
   readonly ctx: CanvasRenderingContext2D;
 }
 
-/** One small board per opponent in the round, redrawn from their `boardChanged` messages. */
+/**
+ * One small board per opponent in the round, redrawn from their `boardChanged` messages. Each is a
+ * button that aims at that player.
+ */
 export class MiniBoards {
   readonly #section: HTMLElement;
   readonly #list: HTMLElement;
   readonly #boards = new Map<Seat, MiniBoard>();
 
-  constructor(section: HTMLElement, list: HTMLElement) {
+  readonly #onAim: (seat: Seat) => void;
+
+  constructor(section: HTMLElement, list: HTMLElement, onAim: (seat: Seat) => void) {
     this.#section = section;
     this.#list = list;
+    this.#onAim = onAim;
   }
 
   /** Replaces the boards with an empty one for each of `players`. Shows nothing when there are none. */
@@ -29,6 +36,11 @@ export class MiniBoards {
     this.clear();
     for (const player of players) {
       const board = createMiniBoard(player.name);
+      board.button.addEventListener('click', () => {
+        this.#onAim(player.seat);
+        // Drop focus so Space keeps hard-dropping, not pressing this button.
+        board.button.blur();
+      });
       this.#boards.set(player.seat, board);
       drawBoard(board.ctx, null, MINI_CELL_SIZE);
     }
@@ -48,7 +60,26 @@ export class MiniBoards {
     for (const [seat, mini] of this.#boards) {
       const out = !isInRound(players, seat);
       mini.item.classList.toggle('rubble__mini--out', out);
+      mini.button.disabled = out;
+      mini.button.setAttribute('aria-label', aimButtonLabel(mini.name, out));
       mini.canvas.setAttribute('aria-label', miniBoardLabel(mini.name, out));
+    }
+  }
+
+  /** Marks the board of the aimed player (or none): pressed state, class and the visible "Aim" tag. */
+  markAim(seat: Seat | null): void {
+    for (const [boardSeat, mini] of this.#boards) {
+      const aimed = boardSeat === seat;
+      mini.button.setAttribute('aria-pressed', String(aimed));
+      mini.item.classList.toggle('rubble__mini--aimed', aimed);
+    }
+  }
+
+  /** The round is over: nobody can be aimed at, so every board stops being a live button. */
+  stopAiming(): void {
+    this.markAim(null);
+    for (const mini of this.#boards.values()) {
+      mini.button.disabled = true;
     }
   }
 
@@ -76,12 +107,26 @@ function createMiniBoard(name: string): MiniBoard {
   // The canvas label already says so.
   out.setAttribute('aria-hidden', 'true');
 
-  const caption = document.createElement('p');
+  const aim = document.createElement('span');
+  aim.className = 'rubble__mini-aim';
+  aim.textContent = AIM_TAG;
+  // The button's pressed state already says so.
+  aim.setAttribute('aria-hidden', 'true');
+
+  // A span, not a paragraph: a button holds phrasing content only.
+  const caption = document.createElement('span');
   caption.className = 'rubble__mini-name';
-  caption.append(name, out);
+  caption.append(name, aim, out);
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'rubble__mini-button';
+  button.setAttribute('aria-label', aimButtonLabel(name, false));
+  button.setAttribute('aria-pressed', 'false');
+  button.append(screen, caption);
 
   const item = document.createElement('li');
   item.className = 'rubble__mini';
-  item.append(screen, caption);
-  return { name, item, canvas, ctx: context2d(canvas) };
+  item.append(button);
+  return { name, item, button, canvas, ctx: context2d(canvas) };
 }

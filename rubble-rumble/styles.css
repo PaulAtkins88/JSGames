@@ -41,12 +41,53 @@
   padding: clamp(8px, 2vw, 12px);
 }
 
+/* The board and the incoming meter beside it. */
+.rubble__stage {
+  --board-free-height: calc(100dvh - 250px);
+  --board-width: max(120px, min(300px, calc(100vw - 220px), calc(var(--board-free-height) / 2)));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The meter is as tall as the board, so each of its rows lines up with a board row. The fill
+   height is set from main.ts as --rows. */
+.rubble__meter {
+  --rows: 0;
+  --max-rows: 20;
+  position: relative;
+  flex: none;
+  width: 14px;
+  height: calc(var(--board-width) * 2);
+  overflow: hidden;
+  background: var(--void);
+  border-radius: 4px;
+  box-shadow: 0 0 0 3px var(--edge);
+}
+
+.rubble__meter[hidden] {
+  display: none;
+}
+
+.rubble__meter-fill {
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(var(--rows) / var(--max-rows) * 100%);
+  background: var(--red);
+  transition: height 150ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rubble__meter-fill {
+    transition: none;
+  }
+}
+
 /* The board keeps its 1:2 shape and shrinks to fit a narrow or a short window. Only the width is
    set, and the height follows from the aspect ratio, so the squares never stretch. */
 #board {
-  --board-free-height: calc(100dvh - 250px);
   display: block;
-  width: max(120px, min(300px, calc(100vw - 196px), calc(var(--board-free-height) / 2)));
+  width: var(--board-width);
   height: auto;
   aspect-ratio: 1 / 2;
   border-radius: 6px;
@@ -165,11 +206,38 @@
 }
 
 .rubble__mini {
+  min-width: 0;
+}
+
+/* The whole mini board is the button: it aims at that player. */
+.rubble__mini-button {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
+  width: 100%;
   min-width: 0;
+  padding: 4px;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.rubble__mini-button:disabled {
+  cursor: default;
+}
+
+.rubble__mini-button:focus-visible {
+  outline: 3px solid var(--yellow);
+  outline-offset: 2px;
+}
+
+.rubble__mini--aimed .rubble__mini-button {
+  border-color: var(--yellow);
+  background: rgb(255 210 63 / 0.12);
 }
 
 .rubble__mini-screen {
@@ -199,10 +267,17 @@
   overflow-wrap: anywhere;
 }
 
+.rubble__mini-aim,
 .rubble__mini-out {
   display: none;
   font: 400 0.6rem var(--pixel);
   color: var(--red);
+}
+
+.rubble__mini--aimed .rubble__mini-aim {
+  display: inline;
+  font: 400 0.6rem var(--pixel);
+  color: var(--yellow);
 }
 
 .rubble__mini--out .rubble__mini-out {
@@ -218,7 +293,7 @@
     display: grid;
   }
 
-  #board {
+  .rubble__stage {
     --board-free-height: calc(100dvh - 330px);
   }
 }
@@ -228,6 +303,11 @@
   .rubble__minis {
     grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
     gap: 8px;
+  }
+
+  .rubble__mini-button {
+    padding: 2px;
+    gap: 4px;
   }
 
   .rubble__mini-screen {

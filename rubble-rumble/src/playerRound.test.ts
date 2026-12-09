@@ -11,6 +11,7 @@ import {
   fallingPiece,
   ghostPiece,
   gravityStep,
+  landRubble,
   resync,
   spawnNext,
   startRound,
@@ -272,5 +273,33 @@ describe('dropIntervalMs', () => {
     expect(dropIntervalMs(10)).toBe(800);
     expect(dropIntervalMs(45)).toBe(MIN_DROP_INTERVAL_MS);
     expect(dropIntervalMs(1000)).toBe(MIN_DROP_INTERVAL_MS);
+  });
+});
+
+describe('landRubble', () => {
+  const locked = (): PlayerRound => applyAction(startRound(SEED), 'hardDrop');
+
+  it('pushes rubble rows up from the bottom of a locked board', () => {
+    const before = locked();
+    const after = landRubble(before, [2, 5]);
+    expect(after.state).toBe(before.state);
+    expect(after.board[BOARD_HEIGHT - 1]?.[5]).toBeNull();
+    expect(after.board[BOARD_HEIGHT - 1]?.[4]).toEqual({ kind: 'rubble' });
+    expect(after.board[BOARD_HEIGHT - 2]?.[2]).toBeNull();
+    expect(after.board[BOARD_HEIGHT - 2]?.[3]).toEqual({ kind: 'rubble' });
+    // The locked piece moved up two rows with the stack.
+    expect(after.board.flat().filter((cell) => cell?.kind === 'tetromino')).toHaveLength(4);
+  });
+
+  it('knocks the player out when a solid square is pushed off the top', () => {
+    const tall = withBoard(locked(), boardWith([0]));
+    expect(landRubble(tall, [0]).state).toEqual({ kind: 'knockedOut' });
+  });
+
+  it('leaves a falling or knocked out round alone', () => {
+    const falling = startRound(SEED);
+    expect(landRubble(falling, [0])).toBe(falling);
+    const out = knockedOut(falling);
+    expect(landRubble(out, [0])).toBe(out);
   });
 });

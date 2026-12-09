@@ -2,7 +2,8 @@ import { startLobby } from './lobby/lobby';
 import { byId } from './dom';
 import { context2d, drawBoard, drawFalling } from './boardView';
 import { decodeBoard } from './protocol/boardRows';
-import type { PlayerSummary, Seat } from './protocol/messages';
+import { SEATS, type PlayerSummary, type Seat } from './protocol/messages';
+import { MAX_INCOMING_ROWS } from './rules/rubble';
 import {
   applyAction,
   dropIntervalMs,
@@ -17,10 +18,19 @@ import {
   type PlayerRound,
 } from './playerRound';
 import { MiniBoards } from './online/miniBoards';
-import { afterLockAccepted, applyRoomVerdict, isInRound, lockMessage, opponentsInRound } from './online/onlinePlay';
+import {
+  afterLockAccepted,
+  applyRoomVerdict,
+  isInRound,
+  lockMessage,
+  opponentsInRound,
+  seatAim,
+  tabAim,
+} from './online/onlinePlay';
 import type { RoomSession, RoundMessage } from './online/roomSession';
 import {
   countdownLabel,
+  incomingText,
   KNOCKED_OUT_HEADING,
   NEXT_ROUND_TEXT,
   RESYNC_TEXT,
@@ -64,7 +74,8 @@ const countdown = byId('countdown', HTMLElement);
 const roundStatus = byId('roundStatus', HTMLElement);
 const startButton = byId('startButton', HTMLButtonElement);
 const pauseButton = byId('pauseButton', HTMLButtonElement);
-const miniBoards = new MiniBoards(byId('opponents', HTMLElement), byId('opponentBoards', HTMLElement));
+const incomingMeter = byId('incomingMeter', HTMLElement);
+const miniBoards = new MiniBoards(byId('opponents', HTMLElement), byId('opponentBoards', HTMLElement), sendAim);
 // #endregion
 
 // #region state
@@ -80,6 +91,12 @@ let round: PlayerRound | null = null;
 let online: RoomSession | null = null;
 /** True from `roundStarting` until the room state that names who is in the round. */
 let awaitingPlayers = false;
+/**
+ * Where Tab moves on from: the aim this player last asked for, or the one the room server last said,
+ * whichever came later. Quick Tabs then move on from a request whose reply is still on its way. The
+ * mini boards only ever show the server's aim.
+ */
+let aimFrom: Seat | null = null;
 let countdownEndsAt = 0;
 let goTimer: number | undefined;
 let accumulatedTime = 0;
@@ -128,9 +145,35 @@ function showOverlay(heading: string, detail: string): void {
   overlayHeading.focus();
 }
 
-/** Clears what an online round left on the board: the overlay, countdown, status and mini boards. */
+/** The meter is as tall as the board: its fill is `rows` of `MAX_INCOMING_ROWS`. */
+incomingMeter.style.setProperty('--max-rows', String(MAX_INCOMING_ROWS));
+incomingMeter.setAttribute('aria-valuemax', String(MAX_INCOMING_ROWS));
+
+function showIncoming(rows: number): void {
+  incomingMeter.style.setProperty('--rows', String(rows));
+  incomingMeter.setAttribute('aria-valuenow', String(rows));
+  incomingMeter.setAttribute('aria-valuetext', incomingText(rows));
+}
+
+function showAim(seat: Seat | null): void {
+  aimFrom = seat;
+  miniBoards.markAim(seat);
+}
+
+/** Asks the room server to aim at `seat`; the aim shows once it answers with `aimChanged`. */
+function sendAim(seat: Seat): void {
+  if (online !== null) {
+    aimFrom = seat;
+    online.send({ type: 'aim', seat });
+  }
+}
+
+/** Clears what an online round left on the board: the overlay, countdown, status, meter and mini boards. */
 function clearRoundExtras(): void {
   window.clearTimeout(goTimer);
+  showAim(null);
+  showIncoming(0);
+  incomingMeter.hidden = true;
   overlay.hidden = true;
   showCountdown('');
   say('');
@@ -143,6 +186,9 @@ function setRound(next: PlayerRound): void {
   round = next;
   showLines();
   if (next.state.kind === 'knockedOut' && phase !== 'over') {
+    // Out of the round: the server sends no more aim or incoming, and any rows waiting have landed.
+    showAim(null);
+    showIncoming(0);
     phase = 'over';
     showOverlay(KNOCKED_OUT_HEADING, mode === 'online' ? WATCHING_TEXT : '');
     syncButtons();
@@ -211,6 +257,7 @@ function beginOnlineRound(session: RoomSession, seed: number, countdownMs: numbe
   online = session;
   mode = 'online';
   awaitingPlayers = true;
+  incomingMeter.hidden = false;
   // A lobby button keeps focus after a click, and Space on a button is not a hard drop.
   if (document.activeElement instanceof HTMLButtonElement) {
     document.activeElement.blur();
@@ -249,6 +296,9 @@ function followRoom(players: readonly PlayerSummary[], mySeat: Seat | null): voi
 
 function endOnlineRound(heading: string): void {
   online = null;
+  showAim(null);
+  showIncoming(0);
+  miniBoards.stopAiming();
   phase = 'over';
   window.clearTimeout(goTimer);
   showCountdown('');
@@ -271,7 +321,7 @@ function onRoundMessage(message: RoundMessage, session: RoomSession): void {
         break;
       case 'lockAccepted':
         if (round) {
-          setRound(afterLockAccepted(round, message.pieceIndex));
+          setRound(afterLockAccepted(round, message.pieceIndex, message.effects));
         }
         break;
       case 'lockRejected':
@@ -282,6 +332,12 @@ function onRoundMessage(message: RoundMessage, session: RoomSession): void {
         break;
       case 'boardChanged':
         miniBoards.draw(message.seat, decodeBoard(message.board));
+        break;
+      case 'aimChanged':
+        showAim(message.seat);
+        break;
+      case 'incoming':
+        showIncoming(message.rows);
         break;
       case 'roundOver':
         endOnlineRound(roundOverHeading(message.winner, session.seat, session.room?.players ?? []));
@@ -294,6 +350,8 @@ function onRoundMessage(message: RoundMessage, session: RoomSession): void {
 /** Leaving the room (or losing it) ends online play: the board goes back to solo idle. A solo round carries on. */
 function onLeaveRoom(): void {
   online = null;
+  showAim(null);
+  showIncoming(0);
   if (mode === 'solo') {
     return;
   }
@@ -365,6 +423,45 @@ function isTextField(target: EventTarget | null): boolean {
   );
 }
 
+const isSeat = (value: number): value is Seat => SEATS.some((seat) => seat === value);
+
+/**
+ * Tab (never Shift+Tab, so keyboard users can always move focus) and 1 to 6 change the aim, but only
+ * while this player is playing an online round. Returns true when the key was taken.
+ */
+function changeAim(event: KeyboardEvent): boolean {
+  const session = online;
+  const mySeat = session?.seat ?? null;
+  const players = session?.room?.players ?? [];
+  const aiming =
+    session !== null &&
+    mySeat !== null &&
+    (phase === 'countdown' || phase === 'running') &&
+    round?.state.kind !== 'knockedOut' &&
+    isInRound(players, mySeat);
+  if (!aiming) {
+    return false;
+  }
+  if (event.shiftKey) {
+    return false;
+  }
+  let seat: Seat | null;
+  if (event.key === 'Tab') {
+    seat = tabAim(players, mySeat, aimFrom);
+  } else {
+    const digit = Number(event.key);
+    if (event.key.length !== 1 || !isSeat(digit)) {
+      return false;
+    }
+    seat = seatAim(players, mySeat, digit);
+  }
+  event.preventDefault();
+  if (seat !== null) {
+    sendAim(seat);
+  }
+  return true;
+}
+
 window.addEventListener('keydown', (event) => {
   if (isTextField(event.target)) {
     return;
@@ -381,6 +478,9 @@ window.addEventListener('keydown', (event) => {
       togglePause();
       event.preventDefault();
     }
+    return;
+  }
+  if (changeAim(event)) {
     return;
   }
   const action = KEY_ACTIONS[event.key];
