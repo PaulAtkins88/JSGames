@@ -17,7 +17,7 @@ one DynamoDB table for the Tetris high scores), then builds and serves `dist/`.
 
 - **Stack:** TypeScript (strict), Vite 8 (multi-page), HTML canvas, Vitest, Prettier; Amplify Gen 2
   (Lambda + DynamoDB) for the Tetris high scores; a Cloudflare Worker with Durable Objects
-  (wrangler, zod) for the Rubble Rumble room server, run locally only until it is deployed (#23)
+  (wrangler, zod) for the Rubble Rumble room server, deployed by Cloudflare Workers Builds from `main`
 - **Runtime / package manager:** Node 24 (`.nvmrc`) / npm
 
 ## Commands
@@ -25,7 +25,7 @@ one DynamoDB table for the Tetris high scores), then builds and serves `dist/`.
 ```bash
 npm install          # once
 npm run dev          # Vite dev server on http://localhost:5173 (catalogue, /tetris/, /snake/)
-npm run dev:rubble-server # Rubble Rumble room server (wrangler dev, local only) on ws://localhost:8787
+npm run dev:rubble-server # Rubble Rumble room server (wrangler dev, local) on ws://localhost:8787
 npm run build        # tsc --noEmit, then vite build into dist/
 npm run preview      # serve dist/ to check the production build
 npm run typecheck    # tsc --noEmit for the site, then for amplify/ and server/rubble-rumble/
@@ -75,12 +75,15 @@ npm run verify       # format:check + typecheck + test + build: run before every
   `/rooms/<CODE>` (join). The rules are pure and tested in `server/rubble-rumble/src/room/`; the
   Worker and `RoomObject` are thin adapters (Hibernation API, the room kept in Durable Object
   storage). The protocol (zod schemas, types inferred from them) and the join code rules live in
-  [`rubble-rumble/src/protocol/`](rubble-rumble/src/protocol/), shared by page and server. It runs
-  only under `npm run dev:rubble-server` for now: the page talks to `ws://localhost:8787` in
-  `npm run dev` and hides the lobby in a production build. It only accepts the origin
-  `http://localhost:5173` (`ALLOWED_ORIGINS` in `wrangler.jsonc`): if another Vite server holds
-  5173 and this one moves to 5174, the lobby cannot connect. **Never run `wrangler login` or
-  `wrangler deploy` from here**; the deploy is its own change (#23). The server has its own
+  [`rubble-rumble/src/protocol/`](rubble-rumble/src/protocol/), shared by page and server. Cloudflare
+  Workers Builds deploys it from `main` ([deploy guide](docs/rubble-rumble-deploy.md)); **never run
+  `wrangler login` or `wrangler deploy` from here**. [`serverUrl.ts`](rubble-rumble/src/lobby/serverUrl.ts)
+  picks the server: `npm run dev` always uses `ws://localhost:8787`, and a production build uses
+  `VITE_RUBBLE_RUMBLE_URL` (set in the Amplify console). Without it the lobby says online rooms are
+  not open, and the catalogue leaves the game out. The deployed Worker accepts only the origin
+  `https://games.paulatkins.com.au` (`ALLOWED_ORIGINS` in `wrangler.jsonc`); the committed
+  `.dev.vars` swaps in `http://localhost:5173` under `wrangler dev`, so if another Vite server holds
+  5173 and this one moves to 5174, the lobby cannot connect. The server has its own
   `tsconfig.json` (Workers types, no DOM), and `server/rubble-rumble/test/` has its own Node-typed
   `tsconfig.json` (the Workers `WebSocket` type clashes with Node's); `npm run typecheck` runs both.
 - **Trap: `amplify/` needs `esbuild` and `tsx`.** Amplify bundles the Lambda with the local

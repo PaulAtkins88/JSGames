@@ -25,18 +25,26 @@ const UNREACHABLE_TEXT = import.meta.env.DEV
   ? 'Could not reach the room server. Is npm run dev:rubble-server running?'
   : 'Could not reach the room server.';
 
+const NO_SERVER_TEXT = 'Online rooms are not open yet. You can still play solo.';
+
 /**
  * Wires up the lobby once, and passes the round's messages on to the board through `round`.
- * Without a room server (a production build) the section stays hidden.
+ * Without a room server (a production build with no `VITE_RUBBLE_RUMBLE_URL`) the section only
+ * says so.
  */
 export function startLobby(round: RoundListener): void {
+  const section = byId('lobby', HTMLElement);
+  const formView = byId('lobbyForm', HTMLElement);
+  const status = byId('lobbyStatus', HTMLElement);
+
   const serverUrl = ROOM_SERVER_URL;
   if (serverUrl === null) {
+    formView.hidden = true;
+    status.textContent = NO_SERVER_TEXT;
+    section.hidden = false;
     return;
   }
 
-  const section = byId('lobby', HTMLElement);
-  const formView = byId('lobbyForm', HTMLElement);
   const roomView = byId('lobbyRoom', HTMLElement);
   const nameInput = byId('lobbyName', HTMLInputElement);
   const codeInput = byId('lobbyCode', HTMLInputElement);
@@ -51,7 +59,6 @@ export function startLobby(round: RoundListener): void {
   const waitingLine = byId('lobbyWaiting', HTMLElement);
   const playerList = byId('lobbyPlayers', HTMLOListElement);
   const leaveButton = byId('lobbyLeave', HTMLButtonElement);
-  const status = byId('lobbyStatus', HTMLElement);
 
   nameInput.maxLength = MAX_PLAYER_NAME_LENGTH;
   codeInput.maxLength = ROOM_CODE_LENGTH;

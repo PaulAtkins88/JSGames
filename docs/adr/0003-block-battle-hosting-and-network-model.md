@@ -167,3 +167,12 @@ The aim is that this game can never produce a surprise bill.
 - A deploy or eviction ends the rooms on that object. Rooms are short, so the client shows "room
   closed" and offers a new room; nothing is stored between rounds.
 - The shared rules move Tetris onto `src/shared/blocks/` in a later change, after PR #13 merges.
+
+## Amendment: the deploy (#23, 09/12/2026)
+
+The Worker deploys with **Cloudflare Workers Builds** (Cloudflare's Git integration) from `main`,
+not a GitHub Action: no Cloudflare API token is kept in GitHub, it needs no Actions minutes, and it
+follows the site's own model (Amplify builds from `main`). Build watch paths limit redeploys to the
+files the Worker is built from, because a deploy ends every open room. The catalogue lists the game
+only in a build that has `VITE_RUBBLE_RUMBLE_URL`, so merging alone never lists it: Paul sets the
+variable once the Worker is live. Steps: [docs/rubble-rumble-deploy.md](../rubble-rumble-deploy.md).

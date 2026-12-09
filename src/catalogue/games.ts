@@ -1,9 +1,11 @@
 import neonDoomPitThumb from './thumbnails/neon-doom-pit.png';
 import paperclipsThumb from './thumbnails/paperclips.png';
+import rubbleRumbleThumb from './thumbnails/rubble-rumble.png';
 import snakeThumb from './thumbnails/snake.png';
 import squashThumb from './thumbnails/squash.png';
 import tetrisReactThumb from './thumbnails/tetris-react.png';
 import tetrisThumb from './thumbnails/tetris.png';
+import { ROOM_SERVER_URL } from '../../rubble-rumble/src/lobby/serverUrl';
 
 export const TAGS = ['arcade', 'puzzle', '3d', 'multiplayer', 'idle'] as const;
 export type Tag = (typeof TAGS)[number];
@@ -34,7 +36,7 @@ export interface ExternalGame extends GameBase {
 
 export type Game = LocalGame | ExternalGame;
 
-export const GAMES: readonly Game[] = [
+const ALWAYS_LISTED: readonly Game[] = [
   {
     kind: 'external',
     id: 'squash',
@@ -103,6 +105,28 @@ export const GAMES: readonly Game[] = [
     url: 'https://paulatkins88.github.io/paperclips/',
   },
 ];
+
+const RUBBLE_RUMBLE: LocalGame = {
+  kind: 'local',
+  id: 'rubble-rumble',
+  title: 'Rubble Rumble',
+  blurb:
+    'A falling-block battle for 2 to 6 players. Clear lines to send rubble at your rivals, and be the last board standing. Share a room code to play with friends.',
+  thumbnail: rubbleRumbleThumb,
+  tags: ['puzzle', 'multiplayer'],
+  stack: 'TypeScript, canvas, Cloudflare',
+  path: 'rubble-rumble/index.html',
+};
+
+/**
+ * The catalogue, with Rubble Rumble only when the page has a room server to play on: a production
+ * build lists it once `VITE_RUBBLE_RUMBLE_URL` is set in Amplify, so merging alone never lists it.
+ */
+export function catalogue(roomServerLive: boolean): readonly Game[] {
+  return roomServerLive ? [...ALWAYS_LISTED, RUBBLE_RUMBLE] : ALWAYS_LISTED;
+}
+
+export const GAMES: readonly Game[] = catalogue(ROOM_SERVER_URL !== null);
 
 /** The games that carry a tag, or all of them when no tag is chosen. */
 export function filterGames(games: readonly Game[], tag: Tag | null): readonly Game[] {

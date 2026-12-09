@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Rubble Rumble in the catalogue: a falling-block battle for 2 to 6 players, with online rooms you
+  join by code. The card appears on the first site build after the room server URL is set.
 - Rubble Rumble line-clear attacks: clearing 2, 3 or 4 lines sends 1, 2 or 3 rows of rubble to the player you
   aim at, after cancelling your own incoming rubble first. Aim with Tab, the keys 1 to 6 or a tap on their board,
   and watch the incoming meter beside your board.
