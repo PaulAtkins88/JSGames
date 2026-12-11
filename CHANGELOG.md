@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   moves it to the back (three buttons on a phone). The first three are attacks: Rubble adds a rubble
   row, Spike stacks a 3-high rubble column and Tilt shifts the whole stack one column. They land after
   the target's next lock.
+- Rubble Rumble tactic and defence charges, now placed on stacks with the attack charges: Leech
+  steals the front charge from your aim's bank, Echo doubles your next line-clear attack, Sweep
+  clears your bottom 2 rows, Settle drops every block to the floor of its column and Shield clears
+  your incoming. Each has its own icon, and the bank shows "Echo ready" while an Echo waits.
 - Catalogue links to Pro Court Squash 3D, Neon Doom Pit and Paperclips, which open in a new tab.
 - Tag filters (Arcade, Puzzle, 3D, Multiplayer, Idle) on the catalogue.
 - Snake: WASD keys, swipe controls on phones and turning corner sprites.

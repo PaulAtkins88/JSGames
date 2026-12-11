@@ -15,8 +15,11 @@ import { isRoomCode } from './roomCode';
  *
  * Version 2 (charges, #25): `fireCharge` and `cycleBank`, `bankChanged`, the charge effects in
  * `lockAccepted`, and the waiting charges in `incoming`.
+ *
+ * Version 3 (tactic and defence charges, #26): the `sweep` and `settle` effects, Sweep and Settle in
+ * `incoming`, and `echoChanged`.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /**
  * Longest message either side accepts, in UTF-16 code units. The largest message, a full
@@ -122,8 +125,8 @@ const aimSchema = z.object({ type: z.literal('aim'), seat: seatSchema });
 
 /**
  * Fire the front charge of the bank at the aim or on yourself. The server ignores it when the bank is
- * empty, or when the charge does nothing fired that way (an attack charge on yourself): it stays in
- * the bank.
+ * empty, or when the charge does nothing fired that way (`FIRED_AT` in `rules/charges.ts`): it stays
+ * in the bank.
  */
 const fireChargeSchema = z.object({ type: z.literal('fireCharge'), at: z.enum(['aim', 'self']) });
 
@@ -227,6 +230,12 @@ const spikeSchema = z.object({ kind: z.literal('spike'), column: columnSchema })
 /** A Tilt landed: the stack shifted one column left (-1) or right (1) (`tiltStack` in `rules/attacks.ts`). */
 const tiltSchema = z.object({ kind: z.literal('tilt'), direction: z.literal([-1, 1]) }).readonly();
 
+/** The player's own Sweep landed: their bottom 2 rows cleared (`sweepRows` in `rules/defence.ts`). */
+const sweepSchema = z.object({ kind: z.literal('sweep') }).readonly();
+
+/** The player's own Settle landed: every block fell straight down (`settleStack` in `rules/defence.ts`). */
+const settleSchema = z.object({ kind: z.literal('settle') }).readonly();
+
 /**
  * One change the server made to the player's board after a lock, with every random choice made. The
  * page and the server both apply them with `applyEffects` (`rules/effects.ts`).
@@ -236,17 +245,19 @@ const boardEffectSchema = z.discriminatedUnion('kind', [
   rubbleRowsSchema,
   spikeSchema,
   tiltSchema,
+  sweepSchema,
+  settleSchema,
 ]);
 export type BoardEffect = z.output<typeof boardEffectSchema>;
 
-/** Effects in one `lockAccepted`: the charges placed, the incoming rows, then each waiting Spike or Tilt. */
+/** Effects in one `lockAccepted`: the charges placed, the incoming rows, then each waiting landing charge. */
 const MAX_EFFECTS = 2 + MAX_INCOMING_CHARGES;
 
 /**
  * The server took the lock of `pieceIndex` and cleared `linesCleared` rows. The page spawns the next
  * piece only after this reply, so that changes the server makes after a lock land first: the page
  * applies `effects` in order to its board, then spawns. Charges placed come first, then the
- * player's incoming lands: the rows, then each Spike and Tilt in the order they were fired.
+ * player's incoming lands: the rows, then each Spike, Tilt, Sweep and Settle in the order they were fired.
  */
 const lockAcceptedSchema = z
   .object({
@@ -282,9 +293,10 @@ const boardChangedSchema = z
 const aimChangedSchema = z.object({ type: z.literal('aimChanged'), seat: seatSchema }).readonly();
 
 /**
- * What is waiting to land on this player: rubble rows (the incoming meter) and the Spike and Tilt
- * charges fired at them, in the order they were fired. Sent to that player only, whenever it
- * changes: an attack arrives, a line clear cancels some rows, or it lands after a lock.
+ * What is waiting to land on this player: rubble rows (the incoming meter) and the landing charges
+ * (Spike and Tilt fired at them, their own Sweep and Settle), in the order they were fired. Sent to
+ * that player only, whenever it changes: an attack arrives, a line clear cancels some rows, a Shield
+ * clears it, or it lands after a lock.
  */
 const incomingSchema = z
   .object({
@@ -294,10 +306,19 @@ const incomingSchema = z
   })
   .readonly();
 
-/** This player's bank, front charge first. Sent to that player only, whenever it changes: a lock banks, a fire or a cycle. */
+/**
+ * This player's bank, front charge first. Sent to that player only, whenever it changes: a lock
+ * banks, a fire, a cycle, or a Leech takes or adds a charge.
+ */
 const bankChangedSchema = z
   .object({ type: z.literal('bankChanged'), bank: z.array(z.enum(CHARGE_KINDS)).max(BANK_SIZE).readonly() })
   .readonly();
+
+/**
+ * This player's Echo is ready (`armed`: their next line-clear attack is doubled) or was used. Sent to
+ * that player only, whenever it changes.
+ */
+const echoChangedSchema = z.object({ type: z.literal('echoChanged'), armed: z.boolean() }).readonly();
 
 /** The round is over. `winner` is the last player standing, or null when nobody is left in it. */
 const roundOverSchema = z.object({ type: z.literal('roundOver'), winner: seatSchema.nullable() }).readonly();
@@ -314,6 +335,7 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   aimChangedSchema,
   incomingSchema,
   bankChangedSchema,
+  echoChangedSchema,
   roundOverSchema,
   errorSchema,
 ]);

@@ -78,8 +78,8 @@ const sameContents = <T>(a: readonly T[], b: readonly T[]): boolean =>
   a.length === b.length && a.every((item, index) => item === b[index]);
 
 /**
- * What changed in each player's aim, incoming and bank between two rounds, as messages for that player
- * only, in seat order. A player who was not in `before` gets their aim and any incoming as new. No
+ * What changed in each player's aim, incoming, bank and Echo between two rounds, as messages for that player
+ * only, in seat order. A player who was not in `before` gets their aim, any incoming and a ready Echo as new. No
  * round after means the round is over: nothing is sent.
  */
 export function roundChanges(before: Round | null, after: Round | null): readonly Broadcast[] {
@@ -97,6 +97,9 @@ export function roundChanges(before: Round | null, after: Round | null): readonl
     }
     if (!sameContents(player.bank, was?.bank ?? [])) {
       changes.push(toOnly(player.seat, { type: 'bankChanged', bank: player.bank }));
+    }
+    if (player.echo !== (was?.echo ?? false)) {
+      changes.push(toOnly(player.seat, { type: 'echoChanged', armed: player.echo }));
     }
     return changes;
   });

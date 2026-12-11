@@ -112,6 +112,10 @@ describe('decodeServerMessage', () => {
     { type: 'aimChanged', seat: 3 },
     { type: 'incoming', rows: 0, charges: [] },
     { type: 'incoming', rows: MAX_INCOMING_ROWS, charges: ['spike', 'tilt'] },
+    { type: 'incoming', rows: 1, charges: ['sweep', 'settle', 'spike'] },
+    { type: 'echoChanged', armed: true },
+    { type: 'echoChanged', armed: false },
+    { type: 'lockAccepted', pieceIndex: 4, linesCleared: 0, effects: [{ kind: 'sweep' }, { kind: 'settle' }] },
     { type: 'bankChanged', bank: [] },
     { type: 'bankChanged', bank: ['rubble', 'spike', 'tilt', 'shield', 'echo'] },
     {
@@ -124,6 +128,8 @@ describe('decodeServerMessage', () => {
         { kind: 'spike', column: 9 },
         { kind: 'tilt', direction: -1 },
         { kind: 'tilt', direction: 1 },
+        { kind: 'sweep' },
+        { kind: 'settle' },
       ],
     },
     { type: 'lockRejected', pieceIndex: 5, reason: 'unreachable', board: encodeBoard(createBoard()) },
@@ -219,6 +225,35 @@ describe('decodeServerMessage', () => {
     expect(
       decodeServerMessage(json({ type: 'bankChanged', bank: Array.from({ length: BANK_SIZE + 1 }, () => 'tilt') })),
     ).toBeNull();
+  });
+
+  it('is on protocol version 3', () => {
+    expect(PROTOCOL_VERSION).toBe(3);
+  });
+
+  it('reads the sweep and settle effects, and refuses an unknown one', () => {
+    expect(decodeServerMessage(withEffects([{ kind: 'sweep' }, { kind: 'settle' }]))).toEqual({
+      type: 'lockAccepted',
+      pieceIndex: 0,
+      linesCleared: 0,
+      effects: [{ kind: 'sweep' }, { kind: 'settle' }],
+    });
+    expect(decodeServerMessage(withEffects([{ kind: 'shield' }]))).toBeNull();
+  });
+
+  it('reads echoChanged, and refuses one without a boolean', () => {
+    expect(decodeServerMessage(json({ type: 'echoChanged', armed: true }))).toEqual({
+      type: 'echoChanged',
+      armed: true,
+    });
+    expect(decodeServerMessage(json({ type: 'echoChanged', armed: 1 }))).toBeNull();
+    expect(decodeServerMessage(json({ type: 'echoChanged' }))).toBeNull();
+  });
+
+  it('accepts Sweep and Settle waiting in incoming, up to the cap', () => {
+    const full = Array.from({ length: MAX_INCOMING_CHARGES }, (_, index) => (index % 2 === 0 ? 'sweep' : 'settle'));
+    expect(decodeServerMessage(json({ type: 'incoming', rows: 0, charges: full }))).not.toBeNull();
+    expect(decodeServerMessage(json({ type: 'incoming', rows: 0, charges: ['shield'] }))).toBeNull();
   });
 
   it('fits the largest lockAccepted in the size limit', () => {

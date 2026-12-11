@@ -117,6 +117,7 @@
 }
 
 .rubble__bank[hidden],
+.rubble__echo-ready[hidden],
 .rubble__waiting-charges[hidden] {
   display: none;
 }
@@ -144,6 +145,15 @@
   width: 20px;
   height: 20px;
   border-radius: 3px;
+}
+
+.rubble__echo-ready {
+  margin: 0;
+  padding: 4px 8px;
+  border: 2px solid var(--yellow);
+  border-radius: 4px;
+  font-size: 0.75rem;
+  text-align: center;
 }
 
 .rubble__bank-keys {

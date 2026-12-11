@@ -13,6 +13,7 @@ import {
   tabAim,
 } from './onlinePlay';
 import { BOARD_HEIGHT, createBoard } from '../rules/cells';
+import { chargeName } from './roundText';
 
 const SEED = 4242;
 
@@ -107,7 +108,29 @@ describe('bankCommand', () => {
   it('does not send an attack charge fired on yourself, and says why', () => {
     const decision = bankCommand(['rubble'], { kind: 'fire', at: 'self' });
     expect(decision.send).toBeNull();
-    expect(decision.text).toBe('Rubble, Spike and Tilt only work on an opponent.');
+    expect(decision.text).toBe('Rubble only works on an opponent.');
+  });
+
+  it.each(['rubble', 'spike', 'tilt', 'leech'] as const)('fires %s at the aim, not on yourself', (charge) => {
+    expect(bankCommand([charge], { kind: 'fire', at: 'aim' })).toEqual({
+      send: { type: 'fireCharge', at: 'aim' },
+      text: null,
+    });
+    expect(bankCommand([charge], { kind: 'fire', at: 'self' })).toEqual({
+      send: null,
+      text: `${chargeName(charge)} only works on an opponent.`,
+    });
+  });
+
+  it.each(['echo', 'sweep', 'settle', 'shield'] as const)('fires %s on yourself, not at the aim', (charge) => {
+    expect(bankCommand([charge], { kind: 'fire', at: 'self' })).toEqual({
+      send: { type: 'fireCharge', at: 'self' },
+      text: null,
+    });
+    expect(bankCommand([charge], { kind: 'fire', at: 'aim' })).toEqual({
+      send: null,
+      text: `${chargeName(charge)} only works on yourself.`,
+    });
   });
 
   it('does nothing on an empty bank, and says so', () => {

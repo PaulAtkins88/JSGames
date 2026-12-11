@@ -10,9 +10,10 @@ import {
   chargesEarned,
   cycleBank,
   drawChargePlacements,
-  isAttackCharge,
   worksWhenFired,
 } from '../../../../rubble-rumble/src/rules/charges';
+import { shieldIncoming } from '../../../../rubble-rumble/src/rules/defence';
+import { applyEcho, leechBanks } from '../../../../rubble-rumble/src/rules/tactics';
 import { lockAndClear } from '../../../../rubble-rumble/src/rules/lock';
 import { checkPlacement, type Placement } from '../../../../rubble-rumble/src/rules/placement';
 import { addIncoming, attackRows, cancelIncoming } from '../../../../rubble-rumble/src/rules/rubble';
@@ -27,12 +28,17 @@ export interface RoundPlayer {
   readonly aim: Seat | null;
   /** Rubble rows waiting to land on this player at their next lock. */
   readonly incoming: number;
-  /** Spike and Tilt charges fired at this player, in the order they were fired. They land at their next lock. */
+  /**
+   * Spike and Tilt charges fired at this player and their own Sweep and Settle, in the order they
+   * were fired. They land at their next lock.
+   */
   readonly incomingCharges: readonly LandingCharge[];
   /** Charges banked from cleared rows, front charge first. */
   readonly bank: readonly ChargeKind[];
   /** Lines cleared towards the player's next charge on their stack. */
   readonly linesTowardCharge: number;
+  /** An Echo is ready: the player's next line-clear attack is doubled. */
+  readonly echo: boolean;
 }
 
 /**
@@ -79,6 +85,7 @@ export const newRound = (seed: number, seats: readonly Seat[]): Round => ({
     incomingCharges: [],
     bank: [],
     linesTowardCharge: 0,
+    echo: false,
   })),
 });
 
@@ -108,7 +115,7 @@ export function setAim(round: Round, seat: Seat, target: Seat): Round {
   };
 }
 
-/** The effects that land the player's waiting incoming: rubble rows first, then each Spike and Tilt in the order fired. */
+/** The effects that land the player's waiting incoming: rubble rows first, then each landing charge (Spike, Tilt, Sweep, Settle) in the order fired. */
 function landingEffects(
   incoming: number,
   charges: readonly LandingCharge[],
@@ -124,6 +131,10 @@ function landingEffects(
         return { kind: 'spike', column: drawBelow(BOARD_WIDTH) };
       case 'tilt':
         return { kind: 'tilt', direction: drawBelow(2) === 0 ? -1 : 1 };
+      case 'sweep':
+        return { kind: 'sweep' };
+      case 'settle':
+        return { kind: 'settle' };
     }
   });
   return [...rows, ...landings];
@@ -131,12 +142,12 @@ function landingEffects(
 
 /**
  * Checks one lock from `seat` with the shared placement rules and, when it passes, locks it. Then,
- * in order: the cleared rows' charges go to the bank; the line clear cancels the locker's own
- * incoming rows and sends the rest to their aim; charges earned go on the stack; the locker's
- * remaining incoming lands (rubble rows, then each Spike and Tilt in fired order). Every random
- * choice comes from `drawBelow` (a whole number from 0 up to, but not including, its argument). A
- * player whose next piece has no room to spawn, or whose board overflows, is knocked out and leaves
- * `round.players`.
+ * in order: the cleared rows' charges go to the bank; a ready Echo doubles the line-clear attack,
+ * which then cancels the locker's own incoming rows and sends the rest to their aim; charges earned
+ * go on the stack; the locker's remaining incoming lands (rubble rows, then each Spike, Tilt, Sweep
+ * and Settle in fired order). Every random choice comes from `drawBelow` (a whole number from 0 up
+ * to, but not including, its argument). A player whose next piece has no room to spawn, or whose
+ * board overflows, is knocked out and leaves `round.players`.
  */
 export function lockForSeat(
   round: Round,
@@ -154,7 +165,8 @@ export function lockForSeat(
     return { type: 'rejected', reason: checked.reason, pieceIndex: nextPieceIndex, board: player.board };
   }
   const locked = lockAndClear(player.board, checked.piece);
-  const { incoming, sent } = cancelIncoming(attackRows(locked.linesCleared), player.incoming);
+  const echoed = applyEcho(attackRows(locked.linesCleared), player.echo);
+  const { incoming, sent } = cancelIncoming(echoed.attack, player.incoming);
   const earned = chargesEarned(player.linesTowardCharge, locked.linesCleared);
   const placed = drawChargePlacements(locked.board, earned.charges, drawBelow);
   const effects: readonly BoardEffect[] = [
@@ -170,6 +182,7 @@ export function lockForSeat(
     incomingCharges: [],
     bank: addToBank(player.bank, locked.banked),
     linesTowardCharge: earned.towardNext,
+    echo: echoed.ready,
   };
   const knockedOut = overflowed || spawnPiece(board, pieceAt(round.seed, nextPieceIndex + 1)) === null;
   const players = round.players.map((candidate) => {
@@ -192,6 +205,12 @@ export function lockForSeat(
   };
 }
 
+/** Adds a landing charge to a player's waiting list, behind those already there. Past the cap it is lost. */
+const withWaiting = (player: RoundPlayer, charge: LandingCharge): RoundPlayer => ({
+  ...player,
+  incomingCharges: [...player.incomingCharges, charge].slice(0, MAX_INCOMING_CHARGES),
+});
+
 /** Where a fired attack charge waits: Rubble as an incoming row, Spike and Tilt in the waiting charges (extras past the cap are lost). */
 function landOn(target: RoundPlayer, charge: AttackCharge): RoundPlayer {
   switch (charge) {
@@ -199,36 +218,76 @@ function landOn(target: RoundPlayer, charge: AttackCharge): RoundPlayer {
       return { ...target, incoming: addIncoming(target.incoming, 1) };
     case 'spike':
     case 'tilt':
-      return { ...target, incomingCharges: [...target.incomingCharges, charge].slice(0, MAX_INCOMING_CHARGES) };
+      return withWaiting(target, charge);
   }
 }
 
+/** The round with each player in `replacements` swapped for what it maps to. */
+const replacePlayers = (round: Round, replacements: ReadonlyMap<RoundPlayer, RoundPlayer>): Round => ({
+  ...round,
+  players: round.players.map((candidate) => replacements.get(candidate) ?? candidate),
+});
+
 /**
- * Fires the front charge of `seat`'s bank. An attack charge leaves the bank and waits on the aim's
- * incoming until their next lock. The same round comes back when nothing changes: the seat is out,
- * the bank is empty, the charge does nothing fired that way (an attack charge works only at the aim),
- * or there is no aim.
+ * Fires the front charge of `seat`'s bank. A charge fired the right way always leaves the bank, even
+ * when it ends up doing nothing (a Leech on an empty bank, a Shield with nothing waiting, an Echo
+ * already ready, a Sweep or Settle past the cap of waiting charges):
+ *
+ * - Rubble, Spike and Tilt wait on the aim's incoming until their next lock.
+ * - Leech moves the front charge of the aim's bank to the back of the firer's, at once.
+ * - Echo makes the firer's next line-clear attack double.
+ * - Sweep and Settle wait on the firer's own incoming and land at their next lock.
+ * - Shield clears the firer's incoming rows and waiting Spikes and Tilts, at once. Their own waiting
+ *   Sweeps and Settles stay.
+ *
+ * The same round comes back when nothing changes: the seat is out, the bank is empty, the charge
+ * does nothing fired that way (`worksWhenFired`), or it needs an aim and there is none.
  */
 export function fireCharge(round: Round, seat: Seat, at: 'aim' | 'self'): Round {
   const player = round.players.find((candidate) => candidate.seat === seat);
   const charge = player?.bank[0];
-  // `isAttackCharge` adds nothing to `worksWhenFired` today; it narrows the kind for `landOn`.
-  if (player === undefined || charge === undefined || !worksWhenFired(charge, at) || !isAttackCharge(charge)) {
+  if (player === undefined || charge === undefined || !worksWhenFired(charge, at)) {
     return round;
   }
-  const target = round.players.find((candidate) => candidate.seat === player.aim);
-  if (target === undefined) {
-    return round;
-  }
-  return {
-    ...round,
-    players: round.players.map((candidate) => {
-      if (candidate === player) {
-        return { ...player, bank: player.bank.slice(1) };
+  const spent: RoundPlayer = { ...player, bank: player.bank.slice(1) };
+  switch (charge) {
+    case 'rubble':
+    case 'spike':
+    case 'tilt':
+    case 'leech': {
+      const target = round.players.find((candidate) => candidate.seat === player.aim);
+      if (target === undefined) {
+        return round;
       }
-      return candidate === target ? landOn(target, charge) : candidate;
-    }),
-  };
+      if (charge === 'leech') {
+        const banks = leechBanks(target.bank, spent.bank);
+        return replacePlayers(
+          round,
+          new Map([
+            [player, { ...spent, bank: banks.firer }],
+            [target, { ...target, bank: banks.target }],
+          ]),
+        );
+      }
+      return replacePlayers(
+        round,
+        new Map([
+          [player, spent],
+          [target, landOn(target, charge)],
+        ]),
+      );
+    }
+    case 'echo':
+      return replacePlayers(round, new Map([[player, { ...spent, echo: true }]]));
+    case 'sweep':
+    case 'settle':
+      return replacePlayers(round, new Map([[player, withWaiting(spent, charge)]]));
+    case 'shield':
+      return replacePlayers(
+        round,
+        new Map([[player, { ...spent, incoming: 0, incomingCharges: shieldIncoming(spent.incomingCharges) }]]),
+      );
+  }
 }
 
 /** Moves the front charge of `seat`'s bank to the back. The same round comes back when nothing changes. */

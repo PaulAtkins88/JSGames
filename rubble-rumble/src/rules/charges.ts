@@ -1,18 +1,34 @@
-import type { Board, BoardCell, ChargeKind } from './cells';
+import { CHARGE_KINDS, type Board, type BoardCell, type ChargeKind } from './cells';
 
 /** The attack charges: they work only when fired at the aim. */
 export const ATTACK_CHARGES = ['rubble', 'spike', 'tilt'] as const;
 export type AttackCharge = (typeof ATTACK_CHARGES)[number];
 
-/** Attack charges that wait in the target's incoming as their own effect. A Rubble charge waits as one incoming row. */
-export const LANDING_CHARGES = ['spike', 'tilt'] as const;
-export type LandingCharge = (typeof LANDING_CHARGES)[number];
+/**
+ * Where each charge works: fired at the aim, or on yourself. Fired the other way it does nothing and
+ * stays in the bank. Adding a charge kind starts here.
+ */
+export const FIRED_AT = {
+  rubble: 'aim',
+  spike: 'aim',
+  tilt: 'aim',
+  leech: 'aim',
+  echo: 'self',
+  sweep: 'self',
+  settle: 'self',
+  shield: 'self',
+} as const satisfies Readonly<Record<ChargeKind, 'aim' | 'self'>>;
 
 /**
- * The kinds the room server puts on a stack. Only the attack charges until the tactic and defence
- * charges are built (#26).
+ * Charges that wait in a player's incoming as their own effect and land after that player's next
+ * lock, in the order they were fired: Spike and Tilt fired at them, and their own Sweep and Settle.
+ * A Rubble charge waits as one incoming row.
  */
-export const EARNABLE_CHARGES: readonly ChargeKind[] = ATTACK_CHARGES;
+export const LANDING_CHARGES = ['spike', 'tilt', 'sweep', 'settle'] as const;
+export type LandingCharge = (typeof LANDING_CHARGES)[number];
+
+/** The kinds the room server puts on a stack: all eight, each as likely as the others. */
+export const EARNABLE_CHARGES: readonly ChargeKind[] = CHARGE_KINDS;
 
 /** A bank holds 5 charges; one more is lost. */
 export const BANK_SIZE = 5;
@@ -21,8 +37,9 @@ export const BANK_SIZE = 5;
 export const LINES_PER_CHARGE = 2;
 
 /**
- * The most Spike and Tilt charges a player's incoming holds; more are lost. Incoming lands at every
- * lock, so it only builds up between two locks.
+ * The most landing charges (Spike, Tilt, Sweep and Settle) a player's incoming holds; more are lost,
+ * the player's own Sweep and Settle included. Incoming lands at every lock, so it only builds up
+ * between two locks.
  */
 export const MAX_INCOMING_CHARGES = 10;
 
@@ -32,12 +49,8 @@ const MOST_LINES_AT_ONCE = 4;
 /** The most charges one lock puts on a stack: a 4-line clear with one line already carried over. */
 export const MAX_CHARGES_PER_LOCK = Math.floor((LINES_PER_CHARGE - 1 + MOST_LINES_AT_ONCE) / LINES_PER_CHARGE);
 
-export const isAttackCharge = (charge: ChargeKind): charge is AttackCharge =>
-  ATTACK_CHARGES.some((attack) => attack === charge);
-
-/** Whether firing `charge` this way does anything. An attack charge works only at the aim. */
-export const worksWhenFired = (charge: ChargeKind, at: 'aim' | 'self'): boolean =>
-  isAttackCharge(charge) && at === 'aim';
+/** Whether firing `charge` this way does anything (`FIRED_AT`). */
+export const worksWhenFired = (charge: ChargeKind, at: 'aim' | 'self'): boolean => FIRED_AT[charge] === at;
 
 /** Adds charges to the back of a bank, keeping the first `BANK_SIZE`: the rest are lost. */
 export const addToBank = (bank: readonly ChargeKind[], charges: readonly ChargeKind[]): readonly ChargeKind[] =>

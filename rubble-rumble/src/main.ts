@@ -36,6 +36,7 @@ import type { RoomSession, RoundMessage } from './online/roomSession';
 import {
   countdownLabel,
   incomingText,
+  ECHO_READY_TEXT,
   KNOCKED_OUT_HEADING,
   NEXT_ROUND_TEXT,
   RESYNC_TEXT,
@@ -83,6 +84,8 @@ const incomingMeter = byId('incomingMeter', HTMLElement);
 const incomingCharges = new IncomingChargesView(byId('incomingCharges', HTMLElement));
 const bankPanel = byId('bankPanel', HTMLElement);
 const bankView = new BankView(byId('bank', HTMLElement));
+const echoReady = byId('echoReady', HTMLElement);
+echoReady.textContent = ECHO_READY_TEXT;
 const miniBoards = new MiniBoards(byId('opponents', HTMLElement), byId('opponentBoards', HTMLElement), sendAim);
 // #endregion
 
@@ -166,6 +169,10 @@ function showIncoming(rows: number, charges: readonly LandingCharge[] = []): voi
   incomingCharges.show(charges);
 }
 
+function showEcho(armed: boolean): void {
+  echoReady.hidden = !armed;
+}
+
 function showBank(next: readonly ChargeKind[]): void {
   bank = next;
   bankView.show(next);
@@ -174,6 +181,7 @@ function showBank(next: readonly ChargeKind[]): void {
 /** The bank and its buttons are on view for the length of an online round, empty at the start and the end. */
 function setBankShown(shown: boolean): void {
   showBank([]);
+  showEcho(false);
   bankPanel.hidden = !shown;
 }
 
@@ -368,6 +376,9 @@ function onRoundMessage(message: RoundMessage, session: RoomSession): void {
         break;
       case 'bankChanged':
         showBank(message.bank);
+        break;
+      case 'echoChanged':
+        showEcho(message.armed);
         break;
       case 'roundOver':
         endOnlineRound(roundOverHeading(message.winner, session.seat, session.room?.players ?? []));

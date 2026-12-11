@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import type { Seat } from '../../../../rubble-rumble/src/protocol/messages';
-import { createBoard, type Board, type BoardCell, type ChargeKind } from '../../../../rubble-rumble/src/rules/cells';
+import {
+  CHARGE_KINDS,
+  createBoard,
+  type Board,
+  type BoardCell,
+  type ChargeKind,
+} from '../../../../rubble-rumble/src/rules/cells';
 import type { Placement } from '../../../../rubble-rumble/src/rules/placement';
 import { pieceAt } from '../../../../rubble-rumble/src/rules/bag';
 import { lockAndClear } from '../../../../rubble-rumble/src/rules/lock';
+import { settleStack, sweepRows } from '../../../../rubble-rumble/src/rules/defence';
 import { addRubbleRows } from '../../../../rubble-rumble/src/rules/rubble';
 import { landingPiece, spawnPiece } from '../../../../src/shared/blocks/piece';
 import { applyEffects } from '../../../../rubble-rumble/src/rules/effects';
-import { MAX_INCOMING_CHARGES } from '../../../../rubble-rumble/src/rules/charges';
+import { FIRED_AT, MAX_INCOMING_CHARGES } from '../../../../rubble-rumble/src/rules/charges';
 import {
   cycleBankInRound,
   fireCharge,
@@ -66,6 +73,7 @@ const player = (seat: Seat, extra: Partial<RoundPlayer> = {}): RoundPlayer => ({
   incomingCharges: [],
   bank: [],
   linesTowardCharge: 0,
+  echo: false,
   ...extra,
 });
 
@@ -512,9 +520,10 @@ describe('fireCharge', () => {
     expect(playerOf(armed, 1).bank).toEqual(['rubble']);
   });
 
-  it.each(['rubble', 'spike', 'tilt'] as const)('keeps an attack charge in the bank when fired on yourself', (kind) => {
-    const round = duel([kind]);
-    expect(fireCharge(round, 1, 'self')).toBe(round);
+  it.each(CHARGE_KINDS)('keeps a %s charge in the bank when fired the wrong way, and changes nothing', (kind) => {
+    const wrong = FIRED_AT[kind] === 'aim' ? 'self' : 'aim';
+    const round = duel([kind], { bank: ['spike'] });
+    expect(fireCharge(round, 1, wrong)).toBe(round);
   });
 
   it('changes nothing for an empty bank, a charge with nothing to hit, or a seat that is out', () => {
@@ -542,6 +551,206 @@ describe('fireCharge', () => {
     const landed = accepted(lockForSeat(firerLock.round, 2, placementFor(firerLock.round, 2), drawing([3])));
     expect(landed.effects).toEqual([{ kind: 'spike', column: 3 }]);
     expect(playerOf(landed.round, 2).incomingCharges).toEqual([]);
+  });
+});
+
+describe('fireCharge: tactic and defence charges', () => {
+  const duel = (
+    bank: readonly ChargeKind[],
+    own: Partial<RoundPlayer> = {},
+    target: Partial<RoundPlayer> = {},
+  ): Round => ({
+    seed: SEED,
+    players: [player(1, { aim: 2, bank, ...own }), player(2, { aim: 1, ...target })],
+  });
+
+  describe('Leech', () => {
+    it('moves the front charge of the aim bank to the back of the firer bank', () => {
+      const next = fireCharge(duel(['leech', 'rubble'], {}, { bank: ['shield', 'tilt'] }), 1, 'aim');
+      expect(playerOf(next, 1).bank).toEqual(['rubble', 'shield']);
+      expect(playerOf(next, 2).bank).toEqual(['tilt']);
+    });
+
+    it('is used up, with nothing else changing, when the aim bank is empty', () => {
+      const next = fireCharge(duel(['leech', 'rubble']), 1, 'aim');
+      expect(playerOf(next, 1).bank).toEqual(['rubble']);
+      expect(playerOf(next, 2)).toEqual(playerOf(duel([]), 2));
+    });
+
+    it('has room for the stolen charge when the firer bank was full', () => {
+      const next = fireCharge(
+        duel(['leech', 'rubble', 'rubble', 'rubble', 'rubble'], {}, { bank: ['echo'] }),
+        1,
+        'aim',
+      );
+      expect(playerOf(next, 1).bank).toEqual(['rubble', 'rubble', 'rubble', 'rubble', 'echo']);
+    });
+
+    it('stays in the bank when there is no aim', () => {
+      const round: Round = { seed: SEED, players: [player(1, { aim: null, bank: ['leech'] })] };
+      expect(fireCharge(round, 1, 'aim')).toBe(round);
+    });
+  });
+
+  describe('Echo', () => {
+    it('makes Echo ready and leaves the bank', () => {
+      const next = fireCharge(duel(['echo', 'tilt']), 1, 'self');
+      expect(playerOf(next, 1)).toMatchObject({ echo: true, bank: ['tilt'] });
+    });
+
+    it('is used up without stacking when one is already ready', () => {
+      const next = fireCharge(duel(['echo'], { echo: true }), 1, 'self');
+      expect(playerOf(next, 1)).toMatchObject({ echo: true, bank: [] });
+    });
+  });
+
+  describe('Sweep and Settle', () => {
+    it.each(['sweep', 'settle'] as const)('queues a %s on the firer own incoming, behind those waiting', (kind) => {
+      const next = fireCharge(duel([kind], { incomingCharges: ['spike'] }), 1, 'self');
+      expect(playerOf(next, 1)).toMatchObject({ bank: [], incomingCharges: ['spike', kind] });
+      expect(playerOf(next, 2).incomingCharges).toEqual([]);
+    });
+
+    it('keeps the order they were fired in', () => {
+      const first = fireCharge(duel(['sweep', 'settle']), 1, 'self');
+      expect(playerOf(fireCharge(first, 1, 'self'), 1).incomingCharges).toEqual(['sweep', 'settle']);
+    });
+
+    it('shares the cap with Spike and Tilt, and is lost past it while still leaving the bank', () => {
+      const full = Array.from({ length: MAX_INCOMING_CHARGES }, () => 'spike' as const);
+      const next = fireCharge(duel(['sweep'], { incomingCharges: full }), 1, 'self');
+      expect(playerOf(next, 1)).toMatchObject({ bank: [], incomingCharges: full });
+    });
+
+    it('does not change the board until the next lock', () => {
+      const round = duel(['sweep']);
+      expect(playerOf(fireCharge(round, 1, 'self'), 1).board).toBe(playerOf(round, 1).board);
+    });
+  });
+
+  describe('Shield', () => {
+    it('clears incoming rows and waiting Spikes and Tilts, and keeps own Sweeps and Settles in order', () => {
+      const next = fireCharge(
+        duel(['shield', 'rubble'], { incoming: 3, incomingCharges: ['spike', 'sweep', 'tilt', 'settle', 'sweep'] }),
+        1,
+        'self',
+      );
+      expect(playerOf(next, 1)).toMatchObject({
+        bank: ['rubble'],
+        incoming: 0,
+        incomingCharges: ['sweep', 'settle', 'sweep'],
+      });
+    });
+
+    it('is used up when nothing is waiting', () => {
+      const next = fireCharge(duel(['shield']), 1, 'self');
+      expect(playerOf(next, 1)).toMatchObject({ bank: [], incoming: 0, incomingCharges: [] });
+    });
+  });
+});
+
+describe('Echo at a lock', () => {
+  const seed = seedStartingWith('I');
+  const duel = (board: Board, own: Partial<RoundPlayer>): Round => ({
+    seed,
+    players: [player(1, { board, aim: 2, ...own }), player(2, { aim: 1 })],
+  });
+
+  it('doubles a 4-line attack before it cancels incoming: 6, cancel 1, send 5', () => {
+    const well = stackWithGap(4, 0);
+    const outcome = accepted(
+      lockForSeat(duel(well, { echo: true, incoming: 1 }), 1, verticalI(well, 0), (): number => 0),
+    );
+    expect(outcome.linesCleared).toBe(4);
+    expect(playerOf(outcome.round, 1)).toMatchObject({ incoming: 0, echo: false });
+    expect(playerOf(outcome.round, 2).incoming).toBe(5);
+  });
+
+  it('uses Echo up when the whole doubled attack cancels: 2 lines, 2 incoming, send 0', () => {
+    const well = stackWithGap(2, 0);
+    const outcome = accepted(
+      lockForSeat(duel(well, { echo: true, incoming: 2 }), 1, verticalI(well, 0), (): number => 0),
+    );
+    expect(outcome.linesCleared).toBe(2);
+    expect(playerOf(outcome.round, 1)).toMatchObject({ incoming: 0, echo: false });
+    expect(playerOf(outcome.round, 2).incoming).toBe(0);
+  });
+
+  it('doubles a 2-line attack with nothing to cancel', () => {
+    const well = stackWithGap(2, 0);
+    const outcome = accepted(lockForSeat(duel(well, { echo: true }), 1, verticalI(well, 0), (): number => 0));
+    expect(playerOf(outcome.round, 2).incoming).toBe(2);
+    expect(playerOf(outcome.round, 1).echo).toBe(false);
+  });
+
+  it('stays ready after a 1-line clear, which makes no attack', () => {
+    const well = stackWithGap(1, 0);
+    const outcome = accepted(lockForSeat(duel(well, { echo: true }), 1, verticalI(well, 0), (): number => 0));
+    expect(outcome.linesCleared).toBe(1);
+    expect(playerOf(outcome.round, 1).echo).toBe(true);
+    expect(playerOf(outcome.round, 2).incoming).toBe(0);
+  });
+
+  it('stays ready after a lock that clears nothing', () => {
+    const round = duel(createBoard(), { echo: true });
+    expect(playerOf(accepted(lockForSeat(round, 1, placementFor(round, 1), (): number => 0)).round, 1).echo).toBe(true);
+  });
+
+  it('sends the plain attack when Echo is not ready', () => {
+    const well = stackWithGap(4, 0);
+    const outcome = accepted(lockForSeat(duel(well, {}), 1, verticalI(well, 0), (): number => 0));
+    expect(playerOf(outcome.round, 2).incoming).toBe(3);
+  });
+
+  it('starts every round with Echo not ready', () => {
+    expect(newRound(SEED, [1, 2]).players.every((p) => !p.echo)).toBe(true);
+  });
+});
+
+describe('landing Sweep and Settle', () => {
+  const seed = seedStartingWith('I');
+
+  it('lands after the rows, in fired order, as sweep and settle effects', () => {
+    const round: Round = {
+      seed,
+      players: [
+        player(1, { aim: 2 }),
+        player(2, { aim: 1, incoming: 1, incomingCharges: ['settle', 'spike', 'sweep'] }),
+      ],
+    };
+    const draws = [4, 7];
+    const outcome = accepted(lockForSeat(round, 2, placementFor(round, 2), () => draws.shift() ?? 0));
+    expect(outcome.effects).toEqual([
+      { kind: 'rubbleRows', gapColumns: [4] },
+      { kind: 'settle' },
+      { kind: 'spike', column: 7 },
+      { kind: 'sweep' },
+    ]);
+    expect(playerOf(outcome.round, 2).incomingCharges).toEqual([]);
+  });
+
+  it('sweeps the board the lock leaves, and does not count it as a line clear', () => {
+    const own = lockAndClear(createBoard(), {
+      name: pieceAt(seed, 0),
+      ...(dropAtSpawn(createBoard(), seed, 0) ?? { rotation: 0, row: 0, col: 0 }),
+    });
+    const round: Round = { seed, players: [player(1, { aim: 2 }), player(2, { aim: 1, incomingCharges: ['sweep'] })] };
+    const outcome = accepted(lockForSeat(round, 2, placementFor(round, 2), NO_GAP));
+    expect(outcome.effects).toEqual([{ kind: 'sweep' }]);
+    expect(outcome.board).toEqual(sweepRows(own.board));
+    expect(outcome.linesCleared).toBe(0);
+    expect(playerOf(outcome.round, 2)).toMatchObject({ bank: [], linesTowardCharge: 0 });
+  });
+
+  it('settles the board the lock leaves, with the rows a Spike left floating', () => {
+    const own = lockAndClear(createBoard(), {
+      name: pieceAt(seed, 0),
+      ...(dropAtSpawn(createBoard(), seed, 0) ?? { rotation: 0, row: 0, col: 0 }),
+    });
+    const round: Round = { seed, players: [player(1, { aim: 2 }), player(2, { aim: 1, incomingCharges: ['settle'] })] };
+    const outcome = accepted(lockForSeat(round, 2, placementFor(round, 2), NO_GAP));
+    expect(outcome.board).toEqual(settleStack(own.board));
+    expect(outcome.board).toEqual(applyEffects(own.board, outcome.effects).board);
   });
 });
 
