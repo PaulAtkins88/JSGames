@@ -116,9 +116,10 @@ drop goes to (`landingPiece`).
 row with one gap.
 _Avoid_: garbage, junk lines
 
-**Incoming**: the attacks waiting to land on a player: rubble rows (a line-clear attack or a Rubble
-charge), then each Spike and Tilt fired at them and their own Sweep and Settle, in the order they
-were fired. They land right after that player's next lock, never while a tetromino is falling.
+**Incoming**: what is waiting to land on a player: their own Sweeps and Settles, rubble rows (a
+line-clear attack or a Rubble charge), and each Spike and Tilt fired at them. They land right after
+that player's next lock, never while a tetromino is falling, in that order (each kind in the order
+fired), so help a player fired lands before the attacks.
 _Avoid_: pending, queue (in prose)
 
 **Cancel**: a line-clear attack removing rows from the attacker's own incoming before anything is
@@ -133,7 +134,8 @@ _Avoid_: special, power-up, item
 the front charge at the aim, `Q` on yourself, and `R` moves it to the back. A charge fired the wrong
 way (Rubble, Spike, Tilt or Leech on yourself; Echo, Sweep, Settle or Shield at the aim) does nothing
 and stays in the bank. A charge fired the right way leaves it, even if it ends up doing nothing; only a
-charge fired at the aim with nobody else in the round stays.
+charge fired at the aim with nobody else in the round stays, and a Leech at an aim whose bank is empty
+(the page says "Their bank is empty").
 _Avoid_: inventory
 
 **Attack charge**: Rubble (one rubble row), Spike (3 rubble squares stacked on the highest block of a
@@ -142,11 +144,12 @@ coming back on the other). Fired at the aim, they wait in the target's incoming.
 _Avoid_: weapon
 
 **Tactic charge**: Leech (fired at the aim: takes the front charge of their bank and adds it to the back
-of yours) and Echo (fired on yourself: your next line-clear attack is doubled, once).
+of yours; with nothing to take it stays in your bank) and Echo (fired on yourself: your next line-clear attack is doubled, once).
 
 **Defence charge**: Sweep (clears your bottom 2 rows), Settle (every block falls straight down to the
 floor of its column) and Shield (clears your incoming rows, Spikes and Tilts). Fired on yourself; Sweep
-and Settle wait in your incoming and land after your next lock, Shield works at once.
+and Settle wait in your incoming and land after your next lock, before any rubble or attack charges;
+Shield works at once.
 
 ## Versioning (trunk-based)
 

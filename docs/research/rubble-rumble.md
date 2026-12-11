@@ -236,10 +236,11 @@ and the words in bold are defined in `CONTEXT.md`.
   Tilt in the order they were fired.
 
   How the tactic and defence charges work, settled when they were built (#26): only a charge fired
-  the wrong way stays in the bank. Fired the right way it always leaves, even when it does nothing
-  (a Leech on an empty bank, a Shield with nothing incoming, an Echo when one is already ready, a
-  Sweep or Settle past the cap); the one exception is a charge fired at the aim when nobody else is
-  in the round, which stays. A Leech (at the aim, at once) takes the front charge of the target's
+  the wrong way stays in the bank. Fired the right way it leaves, even when it does nothing (a
+  Shield with nothing incoming, an Echo when one is already ready, a Sweep or Settle past the cap).
+  Two exceptions stay: a charge fired at the aim when nobody else is in the round, and a Leech at
+  an aim whose bank is empty, because the firer cannot see other banks; the room server tells them
+  ("Their bank is empty", the `leechMissed` message). A Leech (at the aim, at once) takes the front charge of the target's
   bank and adds it to the back of the firer's; the Leech leaves the firer's bank first, so there is
   always room, and both players see their bank change. An Echo (on yourself, at once) makes your
   next line-clear attack double: a second Echo while one is ready is used up and adds nothing. At the
@@ -255,8 +256,9 @@ and the words in bold are defined in `CONTEXT.md`.
   your incoming rows to 0 and removes waiting Spikes and Tilts; your own waiting Sweeps and Settles
   stay. Sweep and Settle share the 10-charge cap with Spike and Tilt, in fired order, and are lost
   past it. After a lock the order is: bank the cleared rows' charges, cancel and send (with Echo),
-  place earned charges, land the rows, then each landing charge (Spike, Tilt, Sweep, Settle) in
-  fired order, then the knock-out check. Earned charges are drawn from all eight kinds, evenly.
+  place earned charges, land your own Sweeps and Settles, then the rows, then each Spike and Tilt
+  (each kind in fired order), then the knock-out check. Help you fired lands before the attacks, so
+  a Sweep can make room for rubble that would otherwise push the stack over the top. Earned charges are drawn from all eight kinds, evenly.
   Rows a Spike or a Settle fills clear with the piece's own at the next lock, so one lock can clear
   more than 4 lines: it sends 3 rubble rows, as 4 lines do, and earns a charge for every 2 lines.
 

@@ -7,7 +7,7 @@ import {
   type ServerMessage,
 } from '../../../../rubble-rumble/src/protocol/messages';
 import { encodeBoard } from '../../../../rubble-rumble/src/protocol/boardRows';
-import type { Round } from './round';
+import { leechFindsNothing, type Round } from './round';
 import {
   aimInRound,
   createRoom,
@@ -217,6 +217,9 @@ function handleSeated(
       return changed(socket, next, roundChanges(room.round, next.round));
     }
     case 'fireCharge': {
+      if (room.round !== null && leechFindsNothing(room.round, seat, message.at)) {
+        return { room, socket, replies: [{ type: 'leechMissed' }], broadcasts: [], close: false };
+      }
       const next = fireInRound(room, seat, message.at);
       return changed(socket, next, roundChanges(room.round, next.round));
     }

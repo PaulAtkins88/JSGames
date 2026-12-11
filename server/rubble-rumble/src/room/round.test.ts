@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Seat } from '../../../../rubble-rumble/src/protocol/messages';
 import {
+  BOARD_HEIGHT,
   CHARGE_KINDS,
   createBoard,
   type Board,
@@ -19,6 +20,7 @@ import {
   cycleBankInRound,
   fireCharge,
   isInRound,
+  leechFindsNothing,
   lockForSeat,
   newRound,
   removeFromRound,
@@ -571,10 +573,9 @@ describe('fireCharge: tactic and defence charges', () => {
       expect(playerOf(next, 2).bank).toEqual(['tilt']);
     });
 
-    it('is used up, with nothing else changing, when the aim bank is empty', () => {
-      const next = fireCharge(duel(['leech', 'rubble']), 1, 'aim');
-      expect(playerOf(next, 1).bank).toEqual(['rubble']);
-      expect(playerOf(next, 2)).toEqual(playerOf(duel([]), 2));
+    it('stays in the bank, with nothing changing, when the aim bank is empty', () => {
+      const round = duel(['leech', 'rubble']);
+      expect(fireCharge(round, 1, 'aim')).toBe(round);
     });
 
     it('has room for the stolen charge when the firer bank was full', () => {
@@ -649,6 +650,30 @@ describe('fireCharge: tactic and defence charges', () => {
   });
 });
 
+describe('leechFindsNothing', () => {
+  const duel = (bank: readonly ChargeKind[], targetBank: readonly ChargeKind[]): Round => ({
+    seed: SEED,
+    players: [player(1, { aim: 2, bank }), player(2, { aim: 1, bank: targetBank })],
+  });
+
+  it('is true for a front Leech fired at an aim whose bank is empty', () => {
+    expect(leechFindsNothing(duel(['leech', 'tilt'], []), 1, 'aim')).toBe(true);
+  });
+
+  it('is false when the aim has a charge, the Leech is not in front, or it is fired on yourself', () => {
+    expect(leechFindsNothing(duel(['leech'], ['tilt']), 1, 'aim')).toBe(false);
+    expect(leechFindsNothing(duel(['rubble', 'leech'], []), 1, 'aim')).toBe(false);
+    expect(leechFindsNothing(duel(['leech'], []), 1, 'self')).toBe(false);
+  });
+
+  it('is false for an empty bank, a seat that is out, or no aim', () => {
+    expect(leechFindsNothing(duel([], []), 1, 'aim')).toBe(false);
+    expect(leechFindsNothing(duel(['leech'], []), 5, 'aim')).toBe(false);
+    const noAim: Round = { seed: SEED, players: [player(1, { aim: null, bank: ['leech'] })] };
+    expect(leechFindsNothing(noAim, 1, 'aim')).toBe(false);
+  });
+});
+
 describe('Echo at a lock', () => {
   const seed = seedStartingWith('I');
   const duel = (board: Board, own: Partial<RoundPlayer>): Round => ({
@@ -710,7 +735,7 @@ describe('Echo at a lock', () => {
 describe('landing Sweep and Settle', () => {
   const seed = seedStartingWith('I');
 
-  it('lands after the rows, in fired order, as sweep and settle effects', () => {
+  it('lands own Sweeps and Settles first, then the rows, then Spikes and Tilts, each in fired order', () => {
     const round: Round = {
       seed,
       players: [
@@ -721,12 +746,23 @@ describe('landing Sweep and Settle', () => {
     const draws = [4, 7];
     const outcome = accepted(lockForSeat(round, 2, placementFor(round, 2), () => draws.shift() ?? 0));
     expect(outcome.effects).toEqual([
-      { kind: 'rubbleRows', gapColumns: [4] },
       { kind: 'settle' },
-      { kind: 'spike', column: 7 },
       { kind: 'sweep' },
+      { kind: 'rubbleRows', gapColumns: [4] },
+      { kind: 'spike', column: 7 },
     ]);
     expect(playerOf(outcome.round, 2).incomingCharges).toEqual([]);
+  });
+
+  it('makes room with a Sweep before the rows land, so it can save a tall stack', () => {
+    const round: Round = {
+      seed,
+      players: [player(1, { aim: 2 }), player(2, { aim: 1, incoming: 2, incomingCharges: ['sweep'] })],
+    };
+    const { effects } = accepted(lockForSeat(round, 2, placementFor(round, 2), (): number => 0));
+    const tall = stackWithGap(BOARD_HEIGHT - 1, 0);
+    expect(applyEffects(tall, effects).overflowed).toBe(false);
+    expect(applyEffects(tall, [...effects].reverse()).overflowed).toBe(true);
   });
 
   it('sweeps the board the lock leaves, and does not count it as a line clear', () => {

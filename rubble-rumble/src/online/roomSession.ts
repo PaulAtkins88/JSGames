@@ -17,6 +17,7 @@ export type RoundMessage = Extract<
       | 'incoming'
       | 'bankChanged'
       | 'echoChanged'
+      | 'leechMissed'
       | 'roundOver';
   }
 >;

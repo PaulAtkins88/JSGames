@@ -529,6 +529,14 @@ describe('charges', () => {
     expect(outcome.broadcasts).toEqual([only(1, bankChanged([]))]);
   });
 
+  it('tells only the firer when a Leech finds an empty bank, and keeps the Leech', () => {
+    const room = withPlayer(playingRoom(2), 1, { bank: ['leech', 'tilt'] });
+    const outcome = act(room, 1, { type: 'fireCharge', at: 'aim' });
+    expect(outcome.replies).toEqual([{ type: 'leechMissed' }]);
+    expect(outcome.broadcasts).toEqual([]);
+    expect(outcome.room).toBe(room);
+  });
+
   it('tells both players their bank after a Leech', () => {
     const room = withPlayer(withPlayer(playingRoom(2), 1, { bank: ['leech', 'tilt'] }), 2, {
       bank: ['shield', 'spike'],

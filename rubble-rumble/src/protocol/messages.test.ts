@@ -115,6 +115,7 @@ describe('decodeServerMessage', () => {
     { type: 'incoming', rows: 1, charges: ['sweep', 'settle', 'spike'] },
     { type: 'echoChanged', armed: true },
     { type: 'echoChanged', armed: false },
+    { type: 'leechMissed' },
     { type: 'lockAccepted', pieceIndex: 4, linesCleared: 0, effects: [{ kind: 'sweep' }, { kind: 'settle' }] },
     { type: 'bankChanged', bank: [] },
     { type: 'bankChanged', bank: ['rubble', 'spike', 'tilt', 'shield', 'echo'] },

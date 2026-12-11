@@ -17,7 +17,7 @@ import { isRoomCode } from './roomCode';
  * `lockAccepted`, and the waiting charges in `incoming`.
  *
  * Version 3 (tactic and defence charges, #26): the `sweep` and `settle` effects, Sweep and Settle in
- * `incoming`, and `echoChanged`.
+ * `incoming`, `echoChanged` and `leechMissed`.
  */
 export const PROTOCOL_VERSION = 3;
 
@@ -258,7 +258,8 @@ const MAX_EFFECTS = 2 + MAX_INCOMING_CHARGES;
  * or a Settle filled rows before it). The page spawns the next
  * piece only after this reply, so that changes the server makes after a lock land first: the page
  * applies `effects` in order to its board, then spawns. Charges placed come first, then the
- * player's incoming lands: the rows, then each Spike, Tilt, Sweep and Settle in the order they were fired.
+ * player's incoming lands: their own Sweeps and Settles, then the rows, then each Spike and Tilt, each
+ * kind in the order fired.
  */
 const lockAcceptedSchema = z
   .object({
@@ -321,6 +322,12 @@ const bankChangedSchema = z
  */
 const echoChangedSchema = z.object({ type: z.literal('echoChanged'), armed: z.boolean() }).readonly();
 
+/**
+ * This player fired a Leech at an aim whose bank is empty, so the Leech stayed in their bank. Sent to
+ * that player only: they cannot see the other banks.
+ */
+const leechMissedSchema = z.object({ type: z.literal('leechMissed') }).readonly();
+
 /** The round is over. `winner` is the last player standing, or null when nobody is left in it. */
 const roundOverSchema = z.object({ type: z.literal('roundOver'), winner: seatSchema.nullable() }).readonly();
 
@@ -337,6 +344,7 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   incomingSchema,
   bankChangedSchema,
   echoChangedSchema,
+  leechMissedSchema,
   roundOverSchema,
   errorSchema,
 ]);

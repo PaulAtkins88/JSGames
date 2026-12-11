@@ -38,6 +38,7 @@ import {
   incomingText,
   ECHO_READY_TEXT,
   KNOCKED_OUT_HEADING,
+  LEECH_MISSED_TEXT,
   NEXT_ROUND_TEXT,
   RESYNC_TEXT,
   ROUND_ENDED_HEADING,
@@ -379,6 +380,9 @@ function onRoundMessage(message: RoundMessage, session: RoomSession): void {
         break;
       case 'echoChanged':
         showEcho(message.armed);
+        break;
+      case 'leechMissed':
+        say(LEECH_MISSED_TEXT);
         break;
       case 'roundOver':
         endOnlineRound(roundOverHeading(message.winner, session.seat, session.room?.players ?? []));

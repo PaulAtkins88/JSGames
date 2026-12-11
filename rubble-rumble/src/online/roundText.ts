@@ -55,6 +55,9 @@ export const EMPTY_BANK_TEXT = 'Your bank is empty.';
 /** Shown in the bank panel while this player's Echo is ready. */
 export const ECHO_READY_TEXT = 'Echo ready: your next attack is doubled';
 
+/** Why a Leech stayed in the bank: the aim had nothing to take. */
+export const LEECH_MISSED_TEXT = 'Their bank is empty. Your Leech stays in your bank.';
+
 /** Why a front charge was not fired: it works only the other way (`FIRED_AT`). */
 export const wrongWayText = (charge: ChargeKind): string =>
   FIRED_AT[charge] === 'aim'

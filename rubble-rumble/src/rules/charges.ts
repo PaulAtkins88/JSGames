@@ -21,7 +21,7 @@ export const FIRED_AT = {
 
 /**
  * Charges that wait in a player's incoming as their own effect and land after that player's next
- * lock, in the order they were fired: Spike and Tilt fired at them, and their own Sweep and Settle.
+ * lock: their own Sweep and Settle before any rubble rows, Spike and Tilt fired at them after.
  * A Rubble charge waits as one incoming row.
  */
 export const LANDING_CHARGES = ['spike', 'tilt', 'sweep', 'settle'] as const;
