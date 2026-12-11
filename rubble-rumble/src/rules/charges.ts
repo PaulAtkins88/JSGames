@@ -1,12 +1,12 @@
-import { CHARGE_KINDS, type Board, type BoardCell, type ChargeKind } from './cells';
+import { BOARD_HEIGHT, CHARGE_KINDS, type Board, type BoardCell, type ChargeKind } from './cells';
 
-/** The attack charges: they work only when fired at the aim. */
+/** The attack charges: fired at the aim, they wait in the target's incoming (`landOn` in the room server). */
 export const ATTACK_CHARGES = ['rubble', 'spike', 'tilt'] as const;
 export type AttackCharge = (typeof ATTACK_CHARGES)[number];
 
 /**
  * Where each charge works: fired at the aim, or on yourself. Fired the other way it does nothing and
- * stays in the bank. Adding a charge kind starts here.
+ * stays in the bank. Every kind in `CHARGE_KINDS` must have an entry here.
  */
 export const FIRED_AT = {
   rubble: 'aim',
@@ -43,10 +43,13 @@ export const LINES_PER_CHARGE = 2;
  */
 export const MAX_INCOMING_CHARGES = 10;
 
-/** The most lines one lock clears. */
-const MOST_LINES_AT_ONCE = 4;
+/**
+ * The most lines one lock can clear. A piece fills at most 4 rows, but rows filled by a Spike or a
+ * Settle also clear at the next lock, so the only sure bound is the board's height.
+ */
+const MOST_LINES_AT_ONCE = BOARD_HEIGHT;
 
-/** The most charges one lock puts on a stack: a 4-line clear with one line already carried over. */
+/** The most charges one lock puts on a stack: the most lines at once, with one line already carried over. */
 export const MAX_CHARGES_PER_LOCK = Math.floor((LINES_PER_CHARGE - 1 + MOST_LINES_AT_ONCE) / LINES_PER_CHARGE);
 
 /** Whether firing `charge` this way does anything (`FIRED_AT`). */

@@ -257,6 +257,8 @@ and the words in bold are defined in `CONTEXT.md`.
   past it. After a lock the order is: bank the cleared rows' charges, cancel and send (with Echo),
   place earned charges, land the rows, then each landing charge (Spike, Tilt, Sweep, Settle) in
   fired order, then the knock-out check. Earned charges are drawn from all eight kinds, evenly.
+  Rows a Spike or a Settle fills clear with the piece's own at the next lock, so one lock can clear
+  more than 4 lines: it sends 3 rubble rows, as 4 lines do, and earns a charge for every 2 lines.
 
   Effects that only change what a player sees (hiding the board, swapping controls) are left out on
   purpose: the server cannot enforce them, and a modified client could ignore them.

@@ -69,7 +69,7 @@ export interface BankDecision {
 
 /**
  * What a charge key does with the bank as the page last saw it. A charge that would do nothing this
- * way (an attack charge on yourself) is not sent: the player is told why instead. The server decides
+ * way (`FIRED_AT`) is not sent: the player is told why instead. The server decides
  * the same way, so this only saves a round trip and gives the reason.
  */
 export function bankCommand(bank: readonly ChargeKind[], command: BankCommand): BankDecision {

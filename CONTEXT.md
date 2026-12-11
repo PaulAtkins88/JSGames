@@ -132,7 +132,8 @@ _Avoid_: special, power-up, item
 **Bank**: the charges a player holds, ready to fire: up to 5, the **front charge** first. `E` fires
 the front charge at the aim, `Q` on yourself, and `R` moves it to the back. A charge fired the wrong
 way (Rubble, Spike, Tilt or Leech on yourself; Echo, Sweep, Settle or Shield at the aim) does nothing
-and stays in the bank. A charge fired the right way always leaves it, even if it ends up doing nothing.
+and stays in the bank. A charge fired the right way leaves it, even if it ends up doing nothing; only a
+charge fired at the aim with nobody else in the round stays.
 _Avoid_: inventory
 
 **Attack charge**: Rubble (one rubble row), Spike (3 rubble squares stacked on the highest block of a

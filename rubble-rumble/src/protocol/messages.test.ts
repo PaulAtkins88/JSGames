@@ -260,7 +260,7 @@ describe('decodeServerMessage', () => {
     const message: ServerMessage = {
       type: 'lockAccepted',
       pieceIndex: 99_999,
-      linesCleared: 4,
+      linesCleared: BOARD_HEIGHT,
       effects: [
         {
           kind: 'chargesPlaced',
@@ -270,7 +270,7 @@ describe('decodeServerMessage', () => {
         ...Array.from({ length: MAX_INCOMING_CHARGES }, () => ({ kind: 'tilt' as const, direction: -1 as const })),
       ],
     };
-    expect(MAX_CHARGES_PER_LOCK).toBe(2);
+    expect(MAX_CHARGES_PER_LOCK).toBe(10);
     expect(encodeMessage(message).length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
     expect(decodeServerMessage(encodeMessage(message))).toEqual(message);
   });

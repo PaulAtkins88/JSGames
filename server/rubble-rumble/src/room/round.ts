@@ -222,6 +222,10 @@ function landOn(target: RoundPlayer, charge: AttackCharge): RoundPlayer {
   }
 }
 
+/** The player `player` aims at, or undefined when there is none. */
+const aimOf = (round: Round, player: RoundPlayer): RoundPlayer | undefined =>
+  round.players.find((candidate) => candidate.seat === player.aim);
+
 /** The round with each player in `replacements` swapped for what it maps to. */
 const replacePlayers = (round: Round, replacements: ReadonlyMap<RoundPlayer, RoundPlayer>): Round => ({
   ...round,
@@ -253,27 +257,30 @@ export function fireCharge(round: Round, seat: Seat, at: 'aim' | 'self'): Round 
   switch (charge) {
     case 'rubble':
     case 'spike':
-    case 'tilt':
-    case 'leech': {
-      const target = round.players.find((candidate) => candidate.seat === player.aim);
+    case 'tilt': {
+      const target = aimOf(round, player);
       if (target === undefined) {
         return round;
-      }
-      if (charge === 'leech') {
-        const banks = leechBanks(target.bank, spent.bank);
-        return replacePlayers(
-          round,
-          new Map([
-            [player, { ...spent, bank: banks.firer }],
-            [target, { ...target, bank: banks.target }],
-          ]),
-        );
       }
       return replacePlayers(
         round,
         new Map([
           [player, spent],
           [target, landOn(target, charge)],
+        ]),
+      );
+    }
+    case 'leech': {
+      const target = aimOf(round, player);
+      if (target === undefined) {
+        return round;
+      }
+      const banks = leechBanks(target.bank, spent.bank);
+      return replacePlayers(
+        round,
+        new Map([
+          [player, { ...spent, bank: banks.firer }],
+          [target, { ...target, bank: banks.target }],
         ]),
       );
     }

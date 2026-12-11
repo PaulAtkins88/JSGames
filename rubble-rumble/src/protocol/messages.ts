@@ -254,7 +254,8 @@ export type BoardEffect = z.output<typeof boardEffectSchema>;
 const MAX_EFFECTS = 2 + MAX_INCOMING_CHARGES;
 
 /**
- * The server took the lock of `pieceIndex` and cleared `linesCleared` rows. The page spawns the next
+ * The server took the lock of `pieceIndex` and cleared `linesCleared` rows (more than 4 when a Spike
+ * or a Settle filled rows before it). The page spawns the next
  * piece only after this reply, so that changes the server makes after a lock land first: the page
  * applies `effects` in order to its board, then spawns. Charges placed come first, then the
  * player's incoming lands: the rows, then each Spike, Tilt, Sweep and Settle in the order they were fired.
@@ -263,7 +264,7 @@ const lockAcceptedSchema = z
   .object({
     type: z.literal('lockAccepted'),
     pieceIndex: z.int().nonnegative(),
-    linesCleared: z.int().min(0).max(4),
+    linesCleared: z.int().min(0).max(BOARD_HEIGHT),
     effects: z.array(boardEffectSchema).max(MAX_EFFECTS).readonly(),
   })
   .readonly();

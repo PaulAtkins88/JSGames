@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHARGE_KINDS, createBoard, type Board, type BoardCell, type ChargeKind } from './cells';
+import { BOARD_HEIGHT, CHARGE_KINDS, createBoard, type Board, type BoardCell, type ChargeKind } from './cells';
 import {
   BANK_SIZE,
   EARNABLE_CHARGES,
@@ -120,7 +120,7 @@ describe('chargesEarned', () => {
   });
 
   it('never earns more than MAX_CHARGES_PER_LOCK in one lock', () => {
-    expect(chargesEarned(LINES_PER_CHARGE - 1, 4).charges).toBe(MAX_CHARGES_PER_LOCK);
+    expect(chargesEarned(LINES_PER_CHARGE - 1, BOARD_HEIGHT).charges).toBe(MAX_CHARGES_PER_LOCK);
   });
 });
 
