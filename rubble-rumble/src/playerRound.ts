@@ -2,7 +2,8 @@ import { landingPiece, movePiece, rotatePiece, spawnPiece, type ActivePiece } fr
 import { pieceAt } from './rules/bag';
 import { createBoard, type Board } from './rules/cells';
 import { lockAndClear } from './rules/lock';
-import { addRubbleRows } from './rules/rubble';
+import type { BoardEffect } from './protocol/messages';
+import { applyEffects } from './rules/effects';
 
 /**
  * Where one player's round stands. `locked` is a piece already written into the board, waiting for
@@ -75,14 +76,15 @@ export function spawnNext(round: PlayerRound): PlayerRound {
 }
 
 /**
- * Pushes rubble rows (one per gap column) up from the bottom of a locked round's board, before the
- * next piece spawns. A solid square pushed off the top knocks the player out. Anything else is left as it is.
+ * Applies the room server's effects, in order, to a locked round's board before the next piece
+ * spawns (the shared `applyEffects`, so the page and the server agree). An effect that pushes a solid
+ * square off the top knocks the player out and the rest are not applied. Anything not locked is left as it is.
  */
-export function landRubble(round: PlayerRound, gapColumns: readonly number[]): PlayerRound {
+export function landEffects(round: PlayerRound, effects: readonly BoardEffect[]): PlayerRound {
   if (round.state.kind !== 'locked') {
     return round;
   }
-  const { board, overflowed } = addRubbleRows(round.board, gapColumns);
+  const { board, overflowed } = applyEffects(round.board, effects);
   return overflowed ? { ...round, board, state: { kind: 'knockedOut' } } : { ...round, board };
 }
 

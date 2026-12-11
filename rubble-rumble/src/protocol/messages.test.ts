@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOARD_HEIGHT, BOARD_WIDTH, createBoard } from '../rules/cells';
+import { BANK_SIZE, MAX_CHARGES_PER_LOCK, MAX_INCOMING_CHARGES } from '../rules/charges';
 import { MAX_INCOMING_ROWS } from '../rules/rubble';
 import { encodeBoard } from './boardRows';
 import {
@@ -42,8 +43,15 @@ describe('decodeClientMessage', () => {
     { type: 'startRound' },
     { type: 'lock', pieceIndex: 0, rotation: 3, row: 18, col: -1 },
     { type: 'aim', seat: 4 },
+    { type: 'fireCharge', at: 'aim' },
+    { type: 'fireCharge', at: 'self' },
+    { type: 'cycleBank' },
   ])('reads $type', (message) => {
     expect(decodeClientMessage(json(message))).toEqual({ ok: true, message });
+  });
+
+  it('gives an old version 1 client protocolMismatch', () => {
+    expect(decodeClientMessage(create({ protocolVersion: 1 }))).toEqual({ ok: false, code: 'protocolMismatch' });
   });
 
   it('gives protocolMismatch for another version, even when the rest is not understood', () => {
@@ -76,6 +84,8 @@ describe('decodeClientMessage', () => {
     ['a lock with a negative piece index', json({ type: 'lock', pieceIndex: -1, rotation: 0, row: 0, col: 0 })],
     ['an aim at seat 7', json({ type: 'aim', seat: 7 })],
     ['an aim without a seat', json({ type: 'aim' })],
+    ['a fireCharge at the wall', json({ type: 'fireCharge', at: 'wall' })],
+    ['a fireCharge without a target', json({ type: 'fireCharge' })],
     ['a lock with a fractional row', json({ type: 'lock', pieceIndex: 0, rotation: 0, row: 1.5, col: 0 })],
   ])('gives invalidMessage for %s', (_, text) => {
     expect(decodeClientMessage(text)).toEqual({ ok: false, code: 'invalidMessage' });
@@ -100,8 +110,22 @@ describe('decodeServerMessage', () => {
     { type: 'lockAccepted', pieceIndex: 4, linesCleared: 2, effects: [{ kind: 'rubbleRows', gapColumns: [0] }] },
     { type: 'lockAccepted', pieceIndex: 4, linesCleared: 2, effects: [{ kind: 'rubbleRows', gapColumns: [9, 3] }] },
     { type: 'aimChanged', seat: 3 },
-    { type: 'incoming', rows: 0 },
-    { type: 'incoming', rows: MAX_INCOMING_ROWS },
+    { type: 'incoming', rows: 0, charges: [] },
+    { type: 'incoming', rows: MAX_INCOMING_ROWS, charges: ['spike', 'tilt'] },
+    { type: 'bankChanged', bank: [] },
+    { type: 'bankChanged', bank: ['rubble', 'spike', 'tilt', 'shield', 'echo'] },
+    {
+      type: 'lockAccepted',
+      pieceIndex: 4,
+      linesCleared: 4,
+      effects: [
+        { kind: 'chargesPlaced', charges: [{ row: 19, col: 0, charge: 'spike' }] },
+        { kind: 'rubbleRows', gapColumns: [2] },
+        { kind: 'spike', column: 9 },
+        { kind: 'tilt', direction: -1 },
+        { kind: 'tilt', direction: 1 },
+      ],
+    },
     { type: 'lockRejected', pieceIndex: 5, reason: 'unreachable', board: encodeBoard(createBoard()) },
     { type: 'boardChanged', seat: 2, board: encodeBoard(createBoard()) },
     { type: 'roundOver', winner: 1 },
@@ -155,11 +179,72 @@ describe('decodeServerMessage', () => {
     expect(decodeServerMessage(accepted([-1]))).toBeNull();
   });
 
+  const withEffects = (effects: readonly object[]): string =>
+    json({ type: 'lockAccepted', pieceIndex: 0, linesCleared: 0, effects });
+
+  it('refuses charge effects that do not fit the board', () => {
+    expect(decodeServerMessage(withEffects([{ kind: 'tilt', direction: 0 }]))).toBeNull();
+    expect(decodeServerMessage(withEffects([{ kind: 'tilt', direction: 2 }]))).toBeNull();
+    expect(decodeServerMessage(withEffects([{ kind: 'spike', column: BOARD_WIDTH }]))).toBeNull();
+    expect(decodeServerMessage(withEffects([{ kind: 'spike', column: -1 }]))).toBeNull();
+    expect(decodeServerMessage(withEffects([{ kind: 'chargesPlaced', charges: [] }]))).toBeNull();
+    expect(
+      decodeServerMessage(
+        withEffects([{ kind: 'chargesPlaced', charges: [{ row: BOARD_HEIGHT, col: 0, charge: 'tilt' }] }]),
+      ),
+    ).toBeNull();
+    expect(
+      decodeServerMessage(withEffects([{ kind: 'chargesPlaced', charges: [{ row: 0, col: 0, charge: 'dynamite' }] }])),
+    ).toBeNull();
+    const placed = { row: 0, col: 0, charge: 'tilt' };
+    expect(
+      decodeServerMessage(
+        withEffects([
+          { kind: 'chargesPlaced', charges: Array.from({ length: MAX_CHARGES_PER_LOCK + 1 }, () => placed) },
+        ]),
+      ),
+    ).toBeNull();
+  });
+
+  it('refuses more waiting charges than the cap, and a bank of 6', () => {
+    const charges = (count: number) => Array.from({ length: count }, () => 'spike');
+    expect(
+      decodeServerMessage(json({ type: 'incoming', rows: 0, charges: charges(MAX_INCOMING_CHARGES) })),
+    ).not.toBeNull();
+    expect(
+      decodeServerMessage(json({ type: 'incoming', rows: 0, charges: charges(MAX_INCOMING_CHARGES + 1) })),
+    ).toBeNull();
+    expect(decodeServerMessage(json({ type: 'incoming', rows: 0, charges: ['rubble'] }))).toBeNull();
+    expect(decodeServerMessage(json({ type: 'incoming', rows: 0 }))).toBeNull();
+    expect(
+      decodeServerMessage(json({ type: 'bankChanged', bank: Array.from({ length: BANK_SIZE + 1 }, () => 'tilt') })),
+    ).toBeNull();
+  });
+
+  it('fits the largest lockAccepted in the size limit', () => {
+    const message: ServerMessage = {
+      type: 'lockAccepted',
+      pieceIndex: 99_999,
+      linesCleared: 4,
+      effects: [
+        {
+          kind: 'chargesPlaced',
+          charges: Array.from({ length: MAX_CHARGES_PER_LOCK }, () => ({ row: 19, col: 9, charge: 'settle' as const })),
+        },
+        { kind: 'rubbleRows', gapColumns: Array.from({ length: BOARD_HEIGHT }, () => 9) },
+        ...Array.from({ length: MAX_INCOMING_CHARGES }, () => ({ kind: 'tilt' as const, direction: -1 as const })),
+      ],
+    };
+    expect(MAX_CHARGES_PER_LOCK).toBe(2);
+    expect(encodeMessage(message).length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
+    expect(decodeServerMessage(encodeMessage(message))).toEqual(message);
+  });
+
   it('bounds aimChanged and incoming', () => {
     expect(decodeServerMessage(json({ type: 'aimChanged', seat: 0 }))).toBeNull();
-    expect(decodeServerMessage(json({ type: 'incoming', rows: -1 }))).toBeNull();
-    expect(decodeServerMessage(json({ type: 'incoming', rows: MAX_INCOMING_ROWS + 1 }))).toBeNull();
-    expect(decodeServerMessage(json({ type: 'incoming', rows: 1.5 }))).toBeNull();
+    expect(decodeServerMessage(json({ type: 'incoming', rows: -1, charges: [] }))).toBeNull();
+    expect(decodeServerMessage(json({ type: 'incoming', rows: MAX_INCOMING_ROWS + 1, charges: [] }))).toBeNull();
+    expect(decodeServerMessage(json({ type: 'incoming', rows: 1.5, charges: [] }))).toBeNull();
   });
 });
 

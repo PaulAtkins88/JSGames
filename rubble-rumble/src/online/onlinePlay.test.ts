@@ -5,6 +5,7 @@ import { applyAction, fallingPiece, ghostPiece, startRound } from '../playerRoun
 import {
   afterLockAccepted,
   applyRoomVerdict,
+  bankCommand,
   isInRound,
   lockMessage,
   opponentsInRound,
@@ -72,6 +73,51 @@ describe('afterLockAccepted', () => {
     expect(afterLockAccepted(locked, 3, [{ kind: 'rubbleRows', gapColumns: [0] }])).toBe(locked);
     const falling = startRound(SEED);
     expect(afterLockAccepted(falling, 0, [])).toBe(falling);
+  });
+});
+
+describe('afterLockAccepted with charges', () => {
+  it('places charges, then lands a spike and a tilt, before the next piece', () => {
+    const locked = applyAction(startRound(SEED), 'hardDrop');
+    const row = BOARD_HEIGHT - 1;
+    const stacked = {
+      ...locked,
+      board: createBoard().map((cells, r) => (r === row ? cells.map(() => ({ kind: 'rubble' as const })) : cells)),
+    };
+    const next = afterLockAccepted(stacked, 0, [
+      { kind: 'chargesPlaced', charges: [{ row, col: 2, charge: 'tilt' }] },
+      { kind: 'spike', column: 0 },
+      { kind: 'tilt', direction: 1 },
+    ]);
+    // Tilted one column right: the charge moved from column 2 to 3, and the spike from 0 to 1.
+    expect(next.board[row]?.[3]).toEqual({ kind: 'charge', charge: 'tilt' });
+    expect(next.board[row - 1]?.[1]).toEqual({ kind: 'rubble' });
+    expect(fallingPiece(next)?.name).toBe(pieceAt(SEED, 1));
+  });
+});
+
+describe('bankCommand', () => {
+  it('fires an attack charge at the aim', () => {
+    expect(bankCommand(['spike', 'tilt'], { kind: 'fire', at: 'aim' })).toEqual({
+      send: { type: 'fireCharge', at: 'aim' },
+      text: null,
+    });
+  });
+
+  it('does not send an attack charge fired on yourself, and says why', () => {
+    const decision = bankCommand(['rubble'], { kind: 'fire', at: 'self' });
+    expect(decision.send).toBeNull();
+    expect(decision.text).toBe('Rubble, Spike and Tilt only work on an opponent.');
+  });
+
+  it('does nothing on an empty bank, and says so', () => {
+    expect(bankCommand([], { kind: 'fire', at: 'aim' })).toEqual({ send: null, text: 'Your bank is empty.' });
+  });
+
+  it('cycles only with two or more charges', () => {
+    expect(bankCommand(['spike'], { kind: 'cycle' })).toEqual({ send: null, text: null });
+    expect(bankCommand([], { kind: 'cycle' })).toEqual({ send: null, text: null });
+    expect(bankCommand(['spike', 'tilt'], { kind: 'cycle' }).send).toEqual({ type: 'cycleBank' });
   });
 });
 

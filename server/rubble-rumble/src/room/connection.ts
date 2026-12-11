@@ -7,11 +7,12 @@ import {
   type ServerMessage,
 } from '../../../../rubble-rumble/src/protocol/messages';
 import { encodeBoard } from '../../../../rubble-rumble/src/protocol/boardRows';
-import { BOARD_WIDTH } from '../../../../rubble-rumble/src/rules/cells';
 import type { Round } from './round';
 import {
   aimInRound,
   createRoom,
+  cycleInRound,
+  fireInRound,
   joinRoom,
   leaveRoom,
   lockInRound,
@@ -73,8 +74,11 @@ const toAll = (message: ServerMessage): Broadcast => ({ message, to: { kind: 'ev
 
 const toOnly = (seat: Seat, message: ServerMessage): Broadcast => ({ message, to: { kind: 'only', seat } });
 
+const sameContents = <T>(a: readonly T[], b: readonly T[]): boolean =>
+  a.length === b.length && a.every((item, index) => item === b[index]);
+
 /**
- * What changed in each player's aim and incoming between two rounds, as messages for that player
+ * What changed in each player's aim, incoming and bank between two rounds, as messages for that player
  * only, in seat order. A player who was not in `before` gets their aim and any incoming as new. No
  * round after means the round is over: nothing is sent.
  */
@@ -88,8 +92,11 @@ export function roundChanges(before: Round | null, after: Round | null): readonl
     if (player.aim !== null && player.aim !== was?.aim) {
       changes.push(toOnly(player.seat, { type: 'aimChanged', seat: player.aim }));
     }
-    if (player.incoming !== (was?.incoming ?? 0)) {
-      changes.push(toOnly(player.seat, { type: 'incoming', rows: player.incoming }));
+    if (player.incoming !== (was?.incoming ?? 0) || !sameContents(player.incomingCharges, was?.incomingCharges ?? [])) {
+      changes.push(toOnly(player.seat, { type: 'incoming', rows: player.incoming, charges: player.incomingCharges }));
+    }
+    if (!sameContents(player.bank, was?.bank ?? [])) {
+      changes.push(toOnly(player.seat, { type: 'bankChanged', bank: player.bank }));
     }
     return changes;
   });
@@ -135,7 +142,7 @@ function lockOutcome(
   message: Extract<ClientMessage, { type: 'lock' }>,
   drawUint32: () => number,
 ): ConnectionOutcome {
-  const locked = lockInRound(room, seat, message, () => drawUint32() % BOARD_WIDTH);
+  const locked = lockInRound(room, seat, message, (bound) => drawUint32() % bound);
   switch (locked.type) {
     case 'ignored':
       return changed(socket, room, []);
@@ -204,6 +211,14 @@ function handleSeated(
       return lockOutcome(room, socket, seat, message, drawUint32);
     case 'aim': {
       const next = aimInRound(room, seat, message.seat);
+      return changed(socket, next, roundChanges(room.round, next.round));
+    }
+    case 'fireCharge': {
+      const next = fireInRound(room, seat, message.at);
+      return changed(socket, next, roundChanges(room.round, next.round));
+    }
+    case 'cycleBank': {
+      const next = cycleInRound(room, seat);
       return changed(socket, next, roundChanges(room.round, next.round));
     }
     case 'createRoom':

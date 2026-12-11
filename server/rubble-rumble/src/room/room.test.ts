@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import type { ChargeKind } from '../../../../rubble-rumble/src/rules/cells';
 import type { Seat } from '../../../../rubble-rumble/src/protocol/messages';
 import {
   createRoom,
+  cycleInRound,
+  fireInRound,
   joinRoom,
   keepSeats,
   leaveRoom,
@@ -325,5 +328,50 @@ describe('roomStateMessage', () => {
     const message = roomStateMessage(playingRoom('A', 'B'));
     expect(message.phase).toBe('playing');
     expect(message.players.map((candidate) => candidate.inRound)).toEqual([true, true]);
+  });
+});
+
+describe('charges in a room', () => {
+  const armed = (bank: readonly ChargeKind[]): Room => {
+    const room = playingRoom('Ann', 'Bo');
+    return {
+      ...room,
+      round: room.round && {
+        ...room.round,
+        players: room.round.players.map((p) => (p.seat === 1 ? { ...p, bank } : p)),
+      },
+    };
+  };
+  const bankOf = (room: Room, seat: Seat): readonly ChargeKind[] =>
+    room.round?.players.find((p) => p.seat === seat)?.bank ?? [];
+
+  it('fires the front charge at the aim', () => {
+    const room = fireInRound(armed(['rubble', 'tilt']), 1, 'aim');
+    expect(bankOf(room, 1)).toEqual(['tilt']);
+    expect(room.round?.players.find((p) => p.seat === 2)?.incoming).toBe(1);
+  });
+
+  it('cycles the bank', () => {
+    expect(bankOf(cycleInRound(armed(['rubble', 'tilt']), 1), 1)).toEqual(['tilt', 'rubble']);
+  });
+
+  it('returns the same room when there is no round or nothing changes', () => {
+    const lobby = roomOf('Ann', 'Bo');
+    expect(fireInRound(lobby, 1, 'aim')).toBe(lobby);
+    expect(cycleInRound(lobby, 1)).toBe(lobby);
+    const empty = armed([]);
+    expect(fireInRound(empty, 1, 'aim')).toBe(empty);
+    expect(cycleInRound(empty, 1)).toBe(empty);
+    const one = armed(['spike']);
+    expect(fireInRound(one, 1, 'self')).toBe(one);
+    expect(cycleInRound(one, 1)).toBe(one);
+    expect(fireInRound(one, 5, 'aim')).toBe(one);
+  });
+
+  it('ignores a seat that was knocked out while the round goes on', () => {
+    const out = topOut(playingRoom('Ann', 'Bo', 'Cy'), 2);
+    expect(out.room.round).not.toBeNull();
+    expect(fireInRound(out.room, 2, 'aim')).toBe(out.room);
+    expect(cycleInRound(out.room, 2)).toBe(out.room);
   });
 });

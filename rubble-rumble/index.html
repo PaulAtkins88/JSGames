@@ -84,6 +84,43 @@
             </div>
             <button class="btn btn--red" id="startButton" type="button">Start</button>
             <button class="btn" id="pauseButton" type="button">Pause</button>
+            <div class="rubble__bank" id="bankPanel" hidden>
+              <span class="led__label" id="bankHeading">Bank</span>
+              <div class="rubble__slots" id="bank" role="img" aria-label="Bank: empty."></div>
+              <div class="rubble__bank-keys" role="group" aria-label="Charge controls">
+                <button
+                  type="button"
+                  class="btn rubble__charge-key"
+                  id="fireAimButton"
+                  aria-label="Fire front charge at your aim"
+                >
+                  Fire at aim
+                </button>
+                <button
+                  type="button"
+                  class="btn rubble__charge-key"
+                  id="fireSelfButton"
+                  aria-label="Fire front charge on yourself"
+                >
+                  Fire on self
+                </button>
+                <button
+                  type="button"
+                  class="btn rubble__charge-key"
+                  id="cycleBankButton"
+                  aria-label="Move front charge to the back of the bank"
+                >
+                  Cycle bank
+                </button>
+              </div>
+            </div>
+            <div
+              class="rubble__waiting-charges"
+              id="incomingCharges"
+              role="img"
+              aria-label="Spikes and Tilts waiting to land"
+              hidden
+            ></div>
             <p class="rubble__round-status" id="roundStatus" role="status"></p>
           </div>
         </section>
@@ -145,8 +182,8 @@
 
       <p class="hint">
         Left and Right move. Up turns, Z turns the other way. Down drops one row, Space drops all the way. P pauses a
-        solo game. In an online round, Tab or 1 to 6 changes who you aim at, or tap their board. Phone: use the buttons
-        under the board.
+        solo game. In an online round, Tab or 1 to 6 changes who you aim at, or tap their board. E fires your front
+        charge at your aim, Q fires it on yourself, R moves it to the back. Phone: use the buttons under the board.
       </p>
     </main>
     <script type="module" src="./src/main.ts"></script>

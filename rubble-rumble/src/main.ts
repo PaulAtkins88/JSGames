@@ -3,6 +3,8 @@ import { byId } from './dom';
 import { context2d, drawBoard, drawFalling } from './boardView';
 import { decodeBoard } from './protocol/boardRows';
 import { SEATS, type PlayerSummary, type Seat } from './protocol/messages';
+import type { ChargeKind } from './rules/cells';
+import type { LandingCharge } from './rules/charges';
 import { MAX_INCOMING_ROWS } from './rules/rubble';
 import {
   applyAction,
@@ -17,13 +19,16 @@ import {
   type PlayerAction,
   type PlayerRound,
 } from './playerRound';
+import { BankView, IncomingChargesView } from './online/bankView';
 import { MiniBoards } from './online/miniBoards';
 import {
   afterLockAccepted,
   applyRoomVerdict,
+  bankCommand,
   isInRound,
   lockMessage,
   opponentsInRound,
+  type BankCommand,
   seatAim,
   tabAim,
 } from './online/onlinePlay';
@@ -75,6 +80,9 @@ const roundStatus = byId('roundStatus', HTMLElement);
 const startButton = byId('startButton', HTMLButtonElement);
 const pauseButton = byId('pauseButton', HTMLButtonElement);
 const incomingMeter = byId('incomingMeter', HTMLElement);
+const incomingCharges = new IncomingChargesView(byId('incomingCharges', HTMLElement));
+const bankPanel = byId('bankPanel', HTMLElement);
+const bankView = new BankView(byId('bank', HTMLElement));
 const miniBoards = new MiniBoards(byId('opponents', HTMLElement), byId('opponentBoards', HTMLElement), sendAim);
 // #endregion
 
@@ -87,6 +95,8 @@ let phase: Phase = 'idle';
  */
 let mode: BoardMode = 'solo';
 let round: PlayerRound | null = null;
+/** This player's bank, front first: only ever what the room server last sent in `bankChanged`. */
+let bank: readonly ChargeKind[] = [];
 /** The room whose round is in progress, from `roundStarting` until the round ends or the player leaves. */
 let online: RoomSession | null = null;
 /** True from `roundStarting` until the room state that names who is in the round. */
@@ -149,10 +159,22 @@ function showOverlay(heading: string, detail: string): void {
 incomingMeter.style.setProperty('--max-rows', String(MAX_INCOMING_ROWS));
 incomingMeter.setAttribute('aria-valuemax', String(MAX_INCOMING_ROWS));
 
-function showIncoming(rows: number): void {
+function showIncoming(rows: number, charges: readonly LandingCharge[] = []): void {
   incomingMeter.style.setProperty('--rows', String(rows));
   incomingMeter.setAttribute('aria-valuenow', String(rows));
-  incomingMeter.setAttribute('aria-valuetext', incomingText(rows));
+  incomingMeter.setAttribute('aria-valuetext', incomingText(rows, charges));
+  incomingCharges.show(charges);
+}
+
+function showBank(next: readonly ChargeKind[]): void {
+  bank = next;
+  bankView.show(next);
+}
+
+/** The bank and its buttons are on view for the length of an online round, empty at the start and the end. */
+function setBankShown(shown: boolean): void {
+  showBank([]);
+  bankPanel.hidden = !shown;
 }
 
 function showAim(seat: Seat | null): void {
@@ -173,6 +195,7 @@ function clearRoundExtras(): void {
   window.clearTimeout(goTimer);
   showAim(null);
   showIncoming(0);
+  setBankShown(false);
   incomingMeter.hidden = true;
   overlay.hidden = true;
   showCountdown('');
@@ -189,6 +212,7 @@ function setRound(next: PlayerRound): void {
     // Out of the round: the server sends no more aim or incoming, and any rows waiting have landed.
     showAim(null);
     showIncoming(0);
+    setBankShown(false);
     phase = 'over';
     showOverlay(KNOCKED_OUT_HEADING, mode === 'online' ? WATCHING_TEXT : '');
     syncButtons();
@@ -258,6 +282,7 @@ function beginOnlineRound(session: RoomSession, seed: number, countdownMs: numbe
   mode = 'online';
   awaitingPlayers = true;
   incomingMeter.hidden = false;
+  setBankShown(true);
   // A lobby button keeps focus after a click, and Space on a button is not a hard drop.
   if (document.activeElement instanceof HTMLButtonElement) {
     document.activeElement.blur();
@@ -298,6 +323,7 @@ function endOnlineRound(heading: string): void {
   online = null;
   showAim(null);
   showIncoming(0);
+  setBankShown(false);
   miniBoards.stopAiming();
   phase = 'over';
   window.clearTimeout(goTimer);
@@ -337,7 +363,10 @@ function onRoundMessage(message: RoundMessage, session: RoomSession): void {
         showAim(message.seat);
         break;
       case 'incoming':
-        showIncoming(message.rows);
+        showIncoming(message.rows, message.charges);
+        break;
+      case 'bankChanged':
+        showBank(message.bank);
         break;
       case 'roundOver':
         endOnlineRound(roundOverHeading(message.winner, session.seat, session.room?.players ?? []));
@@ -352,6 +381,7 @@ function onLeaveRoom(): void {
   online = null;
   showAim(null);
   showIncoming(0);
+  setBankShown(false);
   if (mode === 'solo') {
     return;
   }
@@ -425,6 +455,41 @@ function isTextField(target: EventTarget | null): boolean {
 
 const isSeat = (value: number): value is Seat => SEATS.some((seat) => seat === value);
 
+/** Whether this player is in an online round and still playing it: aim and the bank work only then. */
+function isPlayingOnline(): boolean {
+  const mySeat = online?.seat ?? null;
+  return (
+    online !== null &&
+    mySeat !== null &&
+    (phase === 'countdown' || phase === 'running') &&
+    round?.state.kind !== 'knockedOut' &&
+    isInRound(online.room?.players ?? [], mySeat)
+  );
+}
+
+/** Sends what a charge key or button asks for, or says why nothing was sent. */
+function useBank(command: BankCommand): void {
+  if (online === null || !isPlayingOnline()) {
+    return;
+  }
+  const { send, text } = bankCommand(bank, command);
+  if (send !== null) {
+    online.send(send);
+  }
+  if (text !== null) {
+    say(text);
+  }
+}
+
+const CHARGE_KEYS: Readonly<Record<string, BankCommand>> = {
+  e: { kind: 'fire', at: 'aim' },
+  E: { kind: 'fire', at: 'aim' },
+  q: { kind: 'fire', at: 'self' },
+  Q: { kind: 'fire', at: 'self' },
+  r: { kind: 'cycle' },
+  R: { kind: 'cycle' },
+};
+
 /**
  * Tab (never Shift+Tab, so keyboard users can always move focus) and 1 to 6 change the aim, but only
  * while this player is playing an online round. Returns true when the key was taken.
@@ -433,13 +498,7 @@ function changeAim(event: KeyboardEvent): boolean {
   const session = online;
   const mySeat = session?.seat ?? null;
   const players = session?.room?.players ?? [];
-  const aiming =
-    session !== null &&
-    mySeat !== null &&
-    (phase === 'countdown' || phase === 'running') &&
-    round?.state.kind !== 'knockedOut' &&
-    isInRound(players, mySeat);
-  if (!aiming) {
+  if (mySeat === null || !isPlayingOnline()) {
     return false;
   }
   if (event.shiftKey) {
@@ -483,6 +542,17 @@ window.addEventListener('keydown', (event) => {
   if (changeAim(event)) {
     return;
   }
+  const chargeCommand = CHARGE_KEYS[event.key];
+  if (chargeCommand !== undefined) {
+    if (isPlayingOnline()) {
+      event.preventDefault();
+      // A held key fires once, not once per repeat.
+      if (!event.repeat) {
+        useBank(chargeCommand);
+      }
+    }
+    return;
+  }
   const action = KEY_ACTIONS[event.key];
   if (action === undefined || (phase !== 'running' && phase !== 'countdown')) {
     return;
@@ -504,6 +574,9 @@ function onClick(button: HTMLElement, handler: () => void): void {
 onClick(startButton, startNewRound);
 onClick(playAgainButton, startNewRound);
 onClick(pauseButton, togglePause);
+onClick(byId('fireAimButton', HTMLButtonElement), () => useBank({ kind: 'fire', at: 'aim' }));
+onClick(byId('fireSelfButton', HTMLButtonElement), () => useBank({ kind: 'fire', at: 'self' }));
+onClick(byId('cycleBankButton', HTMLButtonElement), () => useBank({ kind: 'cycle' }));
 
 const isPlayerAction = (value: string | undefined): value is PlayerAction =>
   PLAYER_ACTIONS.some((action) => action === value);

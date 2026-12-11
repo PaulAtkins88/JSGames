@@ -1,8 +1,11 @@
 /** The pure decisions of an online round: what to send after a lock, and what each reply changes. */
 
 import type { BoardEffect, ClientMessage, PlayerSummary, Seat } from '../protocol/messages';
-import { landRubble, spawnNext, type PlayerRound } from '../playerRound';
+import { landEffects, spawnNext, type PlayerRound } from '../playerRound';
 import { nextAim } from '../rules/aim';
+import type { ChargeKind } from '../rules/cells';
+import { worksWhenFired } from '../rules/charges';
+import { EMPTY_BANK_TEXT, wrongWayText } from './roundText';
 
 export type LockMessage = Extract<ClientMessage, { type: 'lock' }>;
 
@@ -15,15 +18,8 @@ export function lockMessage(round: PlayerRound): LockMessage | null {
   return { type: 'lock', pieceIndex: round.pieceIndex, rotation, row, col };
 }
 
-function applyEffect(round: PlayerRound, effect: BoardEffect): PlayerRound {
-  switch (effect.kind) {
-    case 'rubbleRows':
-      return landRubble(round, effect.gapColumns);
-  }
-}
-
 /**
- * The server took the lock of `pieceIndex`: apply its effects in order (rubble landing on the board),
+ * The server took the lock of `pieceIndex`: apply its effects in order (charges placed, incoming landing on the board),
  * then spawn the next piece unless the effects knocked the player out. A reply for any other piece
  * changes nothing.
  */
@@ -35,7 +31,7 @@ export function afterLockAccepted(
   if (round.state.kind !== 'locked' || round.pieceIndex !== pieceIndex) {
     return round;
   }
-  return spawnNext(effects.reduce(applyEffect, round));
+  return spawnNext(landEffects(round, effects));
 }
 
 /** The room server is the truth about who is in the round: out there means out here. */
@@ -60,3 +56,32 @@ export const tabAim = (players: readonly PlayerSummary[], mySeat: Seat, currentA
 /** The aim after pressing a seat's number: that seat when it is in the round and not yours, else null. */
 export const seatAim = (players: readonly PlayerSummary[], mySeat: Seat, seat: Seat): Seat | null =>
   seat !== mySeat && isInRound(players, seat) ? seat : null;
+
+/** What a charge key asks for: fire the front charge at the aim or on yourself, or move it to the back. */
+export type BankCommand = { readonly kind: 'fire'; readonly at: 'aim' | 'self' } | { readonly kind: 'cycle' };
+
+export interface BankDecision {
+  /** The message for the room server, or null when nothing would change. */
+  readonly send: ClientMessage | null;
+  /** A short line for the round status, or null when there is nothing to say. */
+  readonly text: string | null;
+}
+
+/**
+ * What a charge key does with the bank as the page last saw it. A charge that would do nothing this
+ * way (an attack charge on yourself) is not sent: the player is told why instead. The server decides
+ * the same way, so this only saves a round trip and gives the reason.
+ */
+export function bankCommand(bank: readonly ChargeKind[], command: BankCommand): BankDecision {
+  if (command.kind === 'cycle') {
+    return { send: bank.length < 2 ? null : { type: 'cycleBank' }, text: null };
+  }
+  const [front] = bank;
+  if (front === undefined) {
+    return { send: null, text: EMPTY_BANK_TEXT };
+  }
+  if (!worksWhenFired(front, command.at)) {
+    return { send: null, text: wrongWayText(front) };
+  }
+  return { send: { type: 'fireCharge', at: command.at }, text: null };
+}

@@ -109,6 +109,55 @@
   padding-inline: 8px;
 }
 
+/* The bank: five slots, front first and outlined. Shown only during an online round. */
+.rubble__bank {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rubble__bank[hidden],
+.rubble__waiting-charges[hidden] {
+  display: none;
+}
+
+.rubble__slots,
+.rubble__waiting-charges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rubble__slot {
+  width: clamp(24px, 7vw, 36px);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 4px;
+}
+
+.rubble__slot--front {
+  outline: 3px solid var(--yellow);
+  outline-offset: 1px;
+}
+
+.rubble__waiting-charge {
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+}
+
+.rubble__bank-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  touch-action: manipulation;
+}
+
+.rubble__charge-key {
+  min-height: 44px;
+  font-size: 0.8rem;
+}
+
 /* Knocked out: dims the board and offers another go. Shown by removing the hidden attribute. */
 .rubble__overlay {
   position: absolute;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { BOARD_HEIGHT, BOARD_WIDTH } from '../rules/cells';
+import { BOARD_HEIGHT, BOARD_WIDTH, CHARGE_KINDS } from '../rules/cells';
+import { BANK_SIZE, LANDING_CHARGES, MAX_CHARGES_PER_LOCK, MAX_INCOMING_CHARGES } from '../rules/charges';
 import { MAX_INCOMING_ROWS } from '../rules/rubble';
 import { boardRowsSchema } from './boardRows';
 import { isRoomCode } from './roomCode';
@@ -11,12 +12,16 @@ import { isRoomCode } from './roomCode';
  * `protocolVersion`, and the shapes of `createRoom`, `joinRoom` and `error` never change, so an old
  * client always gets a clean `protocolMismatch`. Later slices add messages; bump the version when
  * a change would break a client that is already deployed.
+ *
+ * Version 2 (charges, #25): `fireCharge` and `cycleBank`, `bankChanged`, the charge effects in
+ * `lockAccepted`, and the waiting charges in `incoming`.
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /**
  * Longest message either side accepts, in UTF-16 code units. The largest message, a full
- * `roomState` whose names JSON must escape, is under 700; a `lockRejected` with its board is under 400.
+ * `roomState` whose names JSON must escape, is under 700; the largest `lockAccepted` is under 600, and a
+ * `lockRejected` with its board under 400.
  */
 export const MAX_MESSAGE_LENGTH = 1024;
 
@@ -115,6 +120,16 @@ const lockSchema = z.object({
  */
 const aimSchema = z.object({ type: z.literal('aim'), seat: seatSchema });
 
+/**
+ * Fire the front charge of the bank at the aim or on yourself. The server ignores it when the bank is
+ * empty, or when the charge does nothing fired that way (an attack charge on yourself): it stays in
+ * the bank.
+ */
+const fireChargeSchema = z.object({ type: z.literal('fireCharge'), at: z.enum(['aim', 'self']) });
+
+/** Move the front charge of the bank to the back. */
+const cycleBankSchema = z.object({ type: z.literal('cycleBank') });
+
 export const clientMessageSchema = z.discriminatedUnion('type', [
   createRoomSchema,
   joinRoomSchema,
@@ -122,6 +137,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   startRoundSchema,
   lockSchema,
   aimSchema,
+  fireChargeSchema,
+  cycleBankSchema,
 ]);
 export type ClientMessage = z.output<typeof clientMessageSchema>;
 
@@ -183,17 +200,53 @@ const rubbleRowsSchema = z
   })
   .readonly();
 
-/** One change the server made to the player's board after a lock, with every random choice made. */
-const boardEffectSchema = z.discriminatedUnion('kind', [rubbleRowsSchema]);
+const rowSchema = z
+  .int()
+  .min(0)
+  .max(BOARD_HEIGHT - 1);
+const columnSchema = z
+  .int()
+  .min(0)
+  .max(BOARD_WIDTH - 1);
+
+/** The lock's line clears earned charges: each goes on the block at its square (`placeCharges`). */
+const chargesPlacedSchema = z
+  .object({
+    kind: z.literal('chargesPlaced'),
+    charges: z
+      .array(z.object({ row: rowSchema, col: columnSchema, charge: z.enum(CHARGE_KINDS) }).readonly())
+      .min(1)
+      .max(MAX_CHARGES_PER_LOCK)
+      .readonly(),
+  })
+  .readonly();
+
+/** A Spike landed: rubble stacked on top of `column` (`addSpike` in `rules/attacks.ts`). */
+const spikeSchema = z.object({ kind: z.literal('spike'), column: columnSchema }).readonly();
+
+/** A Tilt landed: the stack shifted one column left (-1) or right (1) (`tiltStack` in `rules/attacks.ts`). */
+const tiltSchema = z.object({ kind: z.literal('tilt'), direction: z.literal([-1, 1]) }).readonly();
+
+/**
+ * One change the server made to the player's board after a lock, with every random choice made. The
+ * page and the server both apply them with `applyEffects` (`rules/effects.ts`).
+ */
+const boardEffectSchema = z.discriminatedUnion('kind', [
+  chargesPlacedSchema,
+  rubbleRowsSchema,
+  spikeSchema,
+  tiltSchema,
+]);
 export type BoardEffect = z.output<typeof boardEffectSchema>;
 
-/** Effects in one `lockAccepted`: today at most the landing of the player's incoming. */
-const MAX_EFFECTS = 1;
+/** Effects in one `lockAccepted`: the charges placed, the incoming rows, then each waiting Spike or Tilt. */
+const MAX_EFFECTS = 2 + MAX_INCOMING_CHARGES;
 
 /**
  * The server took the lock of `pieceIndex` and cleared `linesCleared` rows. The page spawns the next
  * piece only after this reply, so that changes the server makes after a lock land first: the page
- * applies `effects` in order to its board, then spawns.
+ * applies `effects` in order to its board, then spawns. Charges placed come first, then the
+ * player's incoming lands: the rows, then each Spike and Tilt in the order they were fired.
  */
 const lockAcceptedSchema = z
   .object({
@@ -229,11 +282,21 @@ const boardChangedSchema = z
 const aimChangedSchema = z.object({ type: z.literal('aimChanged'), seat: seatSchema }).readonly();
 
 /**
- * Rubble rows waiting to land on this player: the incoming meter. Sent to that player only, whenever
- * the count changes: an attack arrives, a line clear cancels some, or it lands after a lock.
+ * What is waiting to land on this player: rubble rows (the incoming meter) and the Spike and Tilt
+ * charges fired at them, in the order they were fired. Sent to that player only, whenever it
+ * changes: an attack arrives, a line clear cancels some rows, or it lands after a lock.
  */
 const incomingSchema = z
-  .object({ type: z.literal('incoming'), rows: z.int().min(0).max(MAX_INCOMING_ROWS) })
+  .object({
+    type: z.literal('incoming'),
+    rows: z.int().min(0).max(MAX_INCOMING_ROWS),
+    charges: z.array(z.enum(LANDING_CHARGES)).max(MAX_INCOMING_CHARGES).readonly(),
+  })
+  .readonly();
+
+/** This player's bank, front charge first. Sent to that player only, whenever it changes: a lock banks, a fire or a cycle. */
+const bankChangedSchema = z
+  .object({ type: z.literal('bankChanged'), bank: z.array(z.enum(CHARGE_KINDS)).max(BANK_SIZE).readonly() })
   .readonly();
 
 /** The round is over. `winner` is the last player standing, or null when nobody is left in it. */
@@ -250,6 +313,7 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   boardChangedSchema,
   aimChangedSchema,
   incomingSchema,
+  bankChangedSchema,
   roundOverSchema,
   errorSchema,
 ]);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pieceShape, spawnPiece, type ActivePiece } from '../../src/shared/blocks/piece';
+import type { BoardEffect } from './protocol/messages';
 import { pieceAt } from './rules/bag';
 import { BOARD_HEIGHT, BOARD_WIDTH, createBoard, type Board, type BoardCell } from './rules/cells';
 import {
@@ -11,7 +12,7 @@ import {
   fallingPiece,
   ghostPiece,
   gravityStep,
-  landRubble,
+  landEffects,
   resync,
   spawnNext,
   startRound,
@@ -276,12 +277,13 @@ describe('dropIntervalMs', () => {
   });
 });
 
-describe('landRubble', () => {
+describe('landEffects', () => {
   const locked = (): PlayerRound => applyAction(startRound(SEED), 'hardDrop');
+  const rubbleRows = (...gapColumns: number[]): BoardEffect => ({ kind: 'rubbleRows', gapColumns });
 
   it('pushes rubble rows up from the bottom of a locked board', () => {
     const before = locked();
-    const after = landRubble(before, [2, 5]);
+    const after = landEffects(before, [rubbleRows(2, 5)]);
     expect(after.state).toBe(before.state);
     expect(after.board[BOARD_HEIGHT - 1]?.[5]).toBeNull();
     expect(after.board[BOARD_HEIGHT - 1]?.[4]).toEqual({ kind: 'rubble' });
@@ -291,15 +293,47 @@ describe('landRubble', () => {
     expect(after.board.flat().filter((cell) => cell?.kind === 'tetromino')).toHaveLength(4);
   });
 
+  it('puts charges on blocks of the stack', () => {
+    const before = withBoard(locked(), boardWith([BOARD_HEIGHT - 1]));
+    const after = landEffects(before, [
+      { kind: 'chargesPlaced', charges: [{ row: BOARD_HEIGHT - 1, col: 3, charge: 'spike' }] },
+    ]);
+    expect(after.board[BOARD_HEIGHT - 1]?.[3]).toEqual({ kind: 'charge', charge: 'spike' });
+  });
+
+  it('stacks a spike on a column', () => {
+    const after = landEffects(withBoard(locked(), createBoard()), [{ kind: 'spike', column: 0 }]);
+    for (const row of [BOARD_HEIGHT - 1, BOARD_HEIGHT - 2, BOARD_HEIGHT - 3]) {
+      expect(after.board[row]?.[0]).toEqual({ kind: 'rubble' });
+    }
+  });
+
+  it('tilts the stack one column', () => {
+    const before = withBoard(locked(), boardWith([BOARD_HEIGHT - 1], [0]));
+    const after = landEffects(before, [{ kind: 'tilt', direction: 1 }]);
+    // The gap at column 0 moved to column 1; the last block wrapped round to column 0.
+    expect(after.board[BOARD_HEIGHT - 1]?.[0]).toEqual(FILL);
+    expect(after.board[BOARD_HEIGHT - 1]?.[1]).toBeNull();
+    expect(after.board[BOARD_HEIGHT - 1]?.[2]).toEqual(FILL);
+  });
+
   it('knocks the player out when a solid square is pushed off the top', () => {
     const tall = withBoard(locked(), boardWith([0]));
-    expect(landRubble(tall, [0]).state).toEqual({ kind: 'knockedOut' });
+    expect(landEffects(tall, [rubbleRows(0)]).state).toEqual({ kind: 'knockedOut' });
+  });
+
+  it('stops applying effects once one overflows', () => {
+    const tall = withBoard(locked(), boardWith([0]));
+    const after = landEffects(tall, [rubbleRows(0), { kind: 'tilt', direction: 1 }]);
+    const plain = landEffects(tall, [rubbleRows(0)]);
+    expect(after.board).toEqual(plain.board);
+    expect(after.state).toEqual({ kind: 'knockedOut' });
   });
 
   it('leaves a falling or knocked out round alone', () => {
     const falling = startRound(SEED);
-    expect(landRubble(falling, [0])).toBe(falling);
+    expect(landEffects(falling, [rubbleRows(0)])).toBe(falling);
     const out = knockedOut(falling);
-    expect(landRubble(out, [0])).toBe(out);
+    expect(landEffects(out, [rubbleRows(0)])).toBe(out);
   });
 });
