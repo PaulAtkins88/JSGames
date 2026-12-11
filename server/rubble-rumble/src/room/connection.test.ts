@@ -513,6 +513,60 @@ describe('charges', () => {
     expect(outcome.broadcasts[1]).toEqual(only(2, { type: 'incoming', rows: 0, charges: ['spike', 'tilt'] }));
   });
 
+  it('tells the firer when an Echo is ready, and nobody else', () => {
+    const room = withPlayer(playingRoom(3), 1, { bank: ['echo', 'spike'] });
+    const outcome = act(room, 1, { type: 'fireCharge', at: 'self' });
+    expect(outcome.broadcasts).toEqual([
+      only(1, bankChanged(['spike'])),
+      only(1, { type: 'echoChanged', armed: true }),
+    ]);
+    expect(outcome.replies).toEqual([]);
+  });
+
+  it('sends no echoChanged when a second Echo changes nothing', () => {
+    const room = withPlayer(playingRoom(2), 1, { bank: ['echo'], echo: true });
+    const outcome = act(room, 1, { type: 'fireCharge', at: 'self' });
+    expect(outcome.broadcasts).toEqual([only(1, bankChanged([]))]);
+  });
+
+  it('tells only the firer when a Leech finds an empty bank, and keeps the Leech', () => {
+    const room = withPlayer(playingRoom(2), 1, { bank: ['leech', 'tilt'] });
+    const outcome = act(room, 1, { type: 'fireCharge', at: 'aim' });
+    expect(outcome.replies).toEqual([{ type: 'leechMissed' }]);
+    expect(outcome.broadcasts).toEqual([]);
+    expect(outcome.room).toBe(room);
+  });
+
+  it('tells both players their bank after a Leech', () => {
+    const room = withPlayer(withPlayer(playingRoom(2), 1, { bank: ['leech', 'tilt'] }), 2, {
+      bank: ['shield', 'spike'],
+    });
+    const outcome = act(room, 1, { type: 'fireCharge', at: 'aim' });
+    expect(outcome.broadcasts).toEqual([only(1, bankChanged(['tilt', 'shield'])), only(2, bankChanged(['spike']))]);
+  });
+
+  it('tells the firer about incoming after a Shield', () => {
+    const room = withPlayer(playingRoom(2), 1, {
+      bank: ['shield'],
+      incoming: 2,
+      incomingCharges: ['spike', 'sweep'],
+    });
+    const outcome = act(room, 1, { type: 'fireCharge', at: 'self' });
+    expect(outcome.broadcasts).toEqual([
+      only(1, { type: 'incoming', rows: 0, charges: ['sweep'] }),
+      only(1, bankChanged([])),
+    ]);
+  });
+
+  it('tells the firer about a Sweep waiting on their own incoming', () => {
+    const room = withPlayer(playingRoom(2), 1, { bank: ['sweep'] });
+    const outcome = act(room, 1, { type: 'fireCharge', at: 'self' });
+    expect(outcome.broadcasts).toEqual([
+      only(1, { type: 'incoming', rows: 0, charges: ['sweep'] }),
+      only(1, bankChanged([])),
+    ]);
+  });
+
   it('sends bankChanged for a cycle, to that player only', () => {
     const room = withPlayer(playingRoom(2), 2, { bank: ['rubble', 'tilt', 'spike'] });
     const outcome = act(room, 2, { type: 'cycleBank' });
@@ -590,6 +644,17 @@ describe('roundChanges', () => {
     const before = round({ bank: ['rubble'], incomingCharges: ['tilt'] }, {});
     const after = round({ bank: ['rubble'], incomingCharges: ['tilt'] }, {});
     expect(roundChanges(before, after)).toEqual([]);
+  });
+
+  it('sends echoChanged only when Echo changes, and nothing for a new player with Echo off', () => {
+    expect(roundChanges(round({}, {}), round({ echo: true }, {}))).toEqual([
+      only(1, { type: 'echoChanged', armed: true }),
+    ]);
+    expect(roundChanges(round({ echo: true }, {}), round({ echo: false }, {}))).toEqual([
+      only(1, { type: 'echoChanged', armed: false }),
+    ]);
+    expect(roundChanges(round({ echo: true }, {}), round({ echo: true }, {}))).toEqual([]);
+    expect(roundChanges(null, round({}, {})).some((b) => b.message.type === 'echoChanged')).toBe(false);
   });
 
   it('sends bankChanged when the bank contents change, and only to that player', () => {

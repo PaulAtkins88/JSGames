@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createBoard, type Board, type BoardCell, type ChargeKind } from './cells';
+import { BOARD_HEIGHT, CHARGE_KINDS, createBoard, type Board, type BoardCell, type ChargeKind } from './cells';
 import {
-  ATTACK_CHARGES,
   BANK_SIZE,
   EARNABLE_CHARGES,
+  FIRED_AT,
+  LANDING_CHARGES,
   LINES_PER_CHARGE,
   MAX_CHARGES_PER_LOCK,
   addToBank,
@@ -12,7 +13,6 @@ import {
   chargesInFullRows,
   cycleBank,
   drawChargePlacements,
-  isAttackCharge,
   placeCharges,
   worksWhenFired,
 } from './charges';
@@ -35,22 +35,27 @@ const boardWith = (squares: readonly (readonly [number, number, BoardCell?])[]):
 const charge = (kind: ChargeKind): BoardCell => ({ kind: 'charge', charge: kind });
 
 describe('the charge kinds', () => {
-  it('knows the attack charges', () => {
-    expect(ATTACK_CHARGES.every(isAttackCharge)).toBe(true);
-    expect(isAttackCharge('shield')).toBe(false);
-    expect(isAttackCharge('leech')).toBe(false);
-  });
-
-  it('works only when an attack charge is fired at the aim', () => {
-    for (const kind of ATTACK_CHARGES) {
-      expect(worksWhenFired(kind, 'aim')).toBe(true);
-      expect(worksWhenFired(kind, 'self')).toBe(false);
+  it('works only the way FIRED_AT says, for every charge', () => {
+    for (const kind of CHARGE_KINDS) {
+      const right = FIRED_AT[kind];
+      const wrong = right === 'aim' ? 'self' : 'aim';
+      expect(worksWhenFired(kind, right)).toBe(true);
+      expect(worksWhenFired(kind, wrong)).toBe(false);
     }
-    expect(worksWhenFired('shield', 'aim')).toBe(false);
   });
 
-  it('earns only attack charges for now', () => {
-    expect(EARNABLE_CHARGES).toEqual(ATTACK_CHARGES);
+  it('fires the attack charges and Leech at the aim, and the rest on yourself', () => {
+    expect(CHARGE_KINDS.filter((kind) => FIRED_AT[kind] === 'aim')).toEqual(['rubble', 'spike', 'tilt', 'leech']);
+    expect(CHARGE_KINDS.filter((kind) => FIRED_AT[kind] === 'self')).toEqual(['echo', 'sweep', 'settle', 'shield']);
+  });
+
+  it('lands Spike, Tilt, Sweep and Settle after the next lock', () => {
+    expect(LANDING_CHARGES).toEqual(['spike', 'tilt', 'sweep', 'settle']);
+  });
+
+  it('earns all eight charges', () => {
+    expect([...EARNABLE_CHARGES].sort()).toEqual([...CHARGE_KINDS].sort());
+    expect(EARNABLE_CHARGES).toHaveLength(8);
   });
 });
 
@@ -115,7 +120,7 @@ describe('chargesEarned', () => {
   });
 
   it('never earns more than MAX_CHARGES_PER_LOCK in one lock', () => {
-    expect(chargesEarned(LINES_PER_CHARGE - 1, 4).charges).toBe(MAX_CHARGES_PER_LOCK);
+    expect(chargesEarned(LINES_PER_CHARGE - 1, BOARD_HEIGHT).charges).toBe(MAX_CHARGES_PER_LOCK);
   });
 });
 

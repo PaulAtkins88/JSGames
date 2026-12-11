@@ -9,6 +9,8 @@ describe('attackRows', () => {
     [2, 1],
     [3, 2],
     [4, 3],
+    [6, 3],
+    [BOARD_HEIGHT, 3],
   ])('makes %i lines cleared into %i rows', (cleared, rows) => {
     expect(attackRows(cleared)).toBe(rows);
   });

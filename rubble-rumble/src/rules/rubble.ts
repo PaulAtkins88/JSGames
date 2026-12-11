@@ -9,8 +9,12 @@ const ATTACK_ROWS = [0, 0, 1, 2, 3] as const;
  */
 export const MAX_INCOMING_ROWS = BOARD_HEIGHT;
 
-/** Rubble rows sent by clearing `linesCleared` lines with one lock. */
-export const attackRows = (linesCleared: number): number => ATTACK_ROWS[linesCleared] ?? 0;
+/**
+ * Rubble rows sent by clearing `linesCleared` lines with one lock. More than 4 lines (rows a Spike or
+ * a Settle filled, cleared with the piece's own) send as much as 4.
+ */
+export const attackRows = (linesCleared: number): number =>
+  ATTACK_ROWS[Math.min(linesCleared, ATTACK_ROWS.length - 1)] ?? 0;
 
 export interface Cancelled {
   /** What is left in the attacker's own incoming. */

@@ -4,6 +4,8 @@ import {
   countdownLabel,
   GO_TEXT,
   bankText,
+  chargeName,
+  ECHO_READY_TEXT,
   incomingText,
   wrongWayText,
   miniBoardLabel,
@@ -73,6 +75,14 @@ describe('incomingText with charges', () => {
     expect(incomingText(2, ['spike', 'tilt', 'spike'])).toBe('2 rows of rubble, 2 Spikes, 1 Tilt incoming');
     expect(incomingText(0, [])).toBe('No rubble incoming');
   });
+
+  it('counts the own Sweeps and Settles in a fixed order with plurals', () => {
+    expect(incomingText(0, ['sweep'])).toBe('1 Sweep incoming');
+    expect(incomingText(0, ['settle', 'sweep', 'settle', 'sweep'])).toBe('2 Sweeps, 2 Settles incoming');
+    expect(incomingText(1, ['settle', 'tilt', 'sweep', 'spike'])).toBe(
+      '1 row of rubble, 1 Spike, 1 Tilt, 1 Sweep, 1 Settle incoming',
+    );
+  });
 });
 
 describe('bankText', () => {
@@ -86,8 +96,22 @@ describe('bankText', () => {
 });
 
 describe('wrongWayText', () => {
-  it('says attack charges need an opponent, and others need yourself', () => {
-    expect(wrongWayText('spike')).toBe('Rubble, Spike and Tilt only work on an opponent.');
-    expect(wrongWayText('shield')).toBe('Shield only works on yourself.');
+  it('says aim charges need an opponent', () => {
+    expect(wrongWayText('rubble')).toBe('Rubble only works on an opponent.');
+    expect(wrongWayText('spike')).toBe('Spike only works on an opponent.');
+    expect(wrongWayText('tilt')).toBe('Tilt only works on an opponent.');
+    expect(wrongWayText('leech')).toBe('Leech only works on an opponent.');
+  });
+
+  it('says self charges need yourself', () => {
+    for (const charge of ['echo', 'sweep', 'settle', 'shield'] as const) {
+      expect(wrongWayText(charge)).toBe(`${chargeName(charge)} only works on yourself.`);
+    }
+  });
+});
+
+describe('ECHO_READY_TEXT', () => {
+  it('says the next attack is doubled', () => {
+    expect(ECHO_READY_TEXT).toBe('Echo ready: your next attack is doubled');
   });
 });

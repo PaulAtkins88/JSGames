@@ -14,12 +14,12 @@ export const TETROMINO_COLOURS: Readonly<Record<TetrominoName, string>> = {
 
 export const RUBBLE_COLOUR = '#8a8aa0';
 
-/** Charge cells: none matches a tetromino colour or the rubble grey. The #26 kinds are plain for now. */
+/** Charge cells: none matches a tetromino colour or the rubble grey. Each has its own icon in `chargeIcons.ts`. */
 export const CHARGE_COLOURS: Readonly<Record<ChargeKind, string>> = {
   rubble: '#a0623a',
   spike: '#f4f4ff',
   tilt: '#a35cff',
-  leech: '#7a2fbf',
+  leech: '#b0e04a',
   echo: '#3fb8a8',
   sweep: '#d8d8a0',
   settle: '#bf8f3f',

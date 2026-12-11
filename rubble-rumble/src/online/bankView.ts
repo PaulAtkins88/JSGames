@@ -56,7 +56,7 @@ export class BankView {
   }
 }
 
-/** The Spikes and Tilts waiting to land, in the order they were fired, as small icons. */
+/** The landing charges waiting (Spike, Tilt, Sweep, Settle), in the order they were fired, as small icons. */
 export class IncomingChargesView {
   readonly #root: HTMLElement;
 

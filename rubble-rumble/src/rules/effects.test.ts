@@ -3,6 +3,7 @@ import type { BoardEffect } from '../protocol/messages';
 import { addSpike, tiltStack } from './attacks';
 import { createBoard, type Board, type BoardCell } from './cells';
 import { placeCharges } from './charges';
+import { settleStack, sweepRows } from './defence';
 import { applyEffect, applyEffects } from './effects';
 import { addRubbleRows } from './rubble';
 
@@ -48,6 +49,16 @@ describe('applyEffect', () => {
     });
     expect(applyEffect(board, { kind: 'tilt', direction: 1 }).board).toEqual(tiltStack(board, 1));
   });
+
+  it('lands a sweep', () => {
+    expect(applyEffect(board, { kind: 'sweep' })).toEqual({ board: sweepRows(board), overflowed: false });
+  });
+
+  it('lands a settle', () => {
+    const floating = boardWith([[5, 3]]);
+    expect(applyEffect(floating, { kind: 'settle' })).toEqual({ board: settleStack(floating), overflowed: false });
+    expect(applyEffect(floating, { kind: 'settle' }).board[19]?.[3]).toEqual(block);
+  });
 });
 
 describe('applyEffects', () => {
@@ -59,11 +70,16 @@ describe('applyEffects', () => {
       { kind: 'rubbleRows', gapColumns: [0] },
       { kind: 'spike', column: 5 },
       { kind: 'tilt', direction: 1 },
+      { kind: 'sweep' },
+      { kind: 'settle' },
     ];
     const placed = placeCharges(board, [{ row: 19, col: 4, charge: 'spike' }]);
     const rows = addRubbleRows(placed, [0]).board;
     const spiked = addSpike(rows, 5).board;
-    expect(applyEffects(board, effects)).toEqual({ board: tiltStack(spiked, 1), overflowed: false });
+    expect(applyEffects(board, effects)).toEqual({
+      board: settleStack(sweepRows(tiltStack(spiked, 1))),
+      overflowed: false,
+    });
   });
 
   it('gives the board back with no effects', () => {

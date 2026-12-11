@@ -1,6 +1,6 @@
 import type { PlayerSummary, Seat } from '../protocol/messages';
 import type { ChargeKind } from '../rules/cells';
-import { BANK_SIZE, isAttackCharge, type LandingCharge } from '../rules/charges';
+import { BANK_SIZE, FIRED_AT, LANDING_CHARGES, type LandingCharge } from '../rules/charges';
 
 /** The words the board shows during and after a round. */
 
@@ -52,10 +52,16 @@ export const chargeName = (charge: ChargeKind): string => CHARGE_NAMES[charge];
 
 export const EMPTY_BANK_TEXT = 'Your bank is empty.';
 
-/** Why a front charge was not fired: it works only the other way. */
+/** Shown in the bank panel while this player's Echo is ready. */
+export const ECHO_READY_TEXT = 'Echo ready: your next attack is doubled';
+
+/** Why a Leech stayed in the bank: the aim had nothing to take. */
+export const LEECH_MISSED_TEXT = 'Their bank is empty. Your Leech stays in your bank.';
+
+/** Why a front charge was not fired: it works only the other way (`FIRED_AT`). */
 export const wrongWayText = (charge: ChargeKind): string =>
-  isAttackCharge(charge)
-    ? 'Rubble, Spike and Tilt only work on an opponent.'
+  FIRED_AT[charge] === 'aim'
+    ? `${chargeName(charge)} only works on an opponent.`
     : `${chargeName(charge)} only works on yourself.`;
 
 /** The bank as words, front first: "Bank: Spike, Rubble. 3 empty.", "Bank: empty." or "Bank: A, B, C, D, E. Full.". */
@@ -72,15 +78,15 @@ const countText = (count: number, name: string): string => `${count} ${name}${co
 
 /**
  * The meter's value as words: "No rubble incoming", "3 rows of rubble incoming", or with waiting
- * Spikes and Tilts "3 rows of rubble, 2 Spikes, 1 Tilt incoming".
+ * charges "3 rows of rubble, 2 Spikes, 1 Tilt, 1 Sweep, 1 Settle incoming" (always in that order).
  */
 export function incomingText(rows: number, charges: readonly LandingCharge[] = []): string {
-  const spikes = charges.filter((charge) => charge === 'spike').length;
-  const tilts = charges.length - spikes;
   const parts = [
     rows > 0 ? `${rows} ${rows === 1 ? 'row' : 'rows'} of rubble` : null,
-    spikes > 0 ? countText(spikes, 'Spike') : null,
-    tilts > 0 ? countText(tilts, 'Tilt') : null,
+    ...LANDING_CHARGES.map((kind) => {
+      const count = charges.filter((charge) => charge === kind).length;
+      return count > 0 ? countText(count, chargeName(kind)) : null;
+    }),
   ].filter((part) => part !== null);
   return parts.length === 0 ? 'No rubble incoming' : `${parts.join(', ')} incoming`;
 }

@@ -2,6 +2,7 @@ import type { BoardEffect } from '../protocol/messages';
 import { addSpike, tiltStack } from './attacks';
 import type { Board } from './cells';
 import { placeCharges } from './charges';
+import { settleStack, sweepRows } from './defence';
 import { addRubbleRows, type RubbleLanding } from './rubble';
 
 /**
@@ -18,6 +19,10 @@ export function applyEffect(board: Board, effect: BoardEffect): RubbleLanding {
       return addSpike(board, effect.column);
     case 'tilt':
       return { board: tiltStack(board, effect.direction), overflowed: false };
+    case 'sweep':
+      return { board: sweepRows(board), overflowed: false };
+    case 'settle':
+      return { board: settleStack(board), overflowed: false };
   }
 }
 

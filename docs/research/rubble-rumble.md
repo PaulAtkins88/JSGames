@@ -233,8 +233,34 @@ and the words in bold are defined in `CONTEXT.md`.
   at the player's next lock. A Tilt shifts every row one column, left or right as the server draws,
   and the square pushed off one side comes back on the other, so no row fills or loses blocks. After
   a lock the server first places earned charges, then lands the incoming rows, then each Spike and
-  Tilt in the order they were fired. Until the tactic and defence charges are built (#26), only the
-  attack charges are placed on stacks.
+  Tilt in the order they were fired.
+
+  How the tactic and defence charges work, settled when they were built (#26): only a charge fired
+  the wrong way stays in the bank. Fired the right way it leaves, even when it does nothing (a
+  Shield with nothing incoming, an Echo when one is already ready, a Sweep or Settle past the cap).
+  Two exceptions stay: a charge fired at the aim when nobody else is in the round, and a Leech at
+  an aim whose bank is empty, because the firer cannot see other banks; the room server tells them
+  ("Their bank is empty", the `leechMissed` message). A Leech (at the aim, at once) takes the front charge of the target's
+  bank and adds it to the back of the firer's; the Leech leaves the firer's bank first, so there is
+  always room, and both players see their bank change. An Echo (on yourself, at once) makes your
+  next line-clear attack double: a second Echo while one is ready is used up and adds nothing. At the
+  next lock that makes an attack (2 or more lines) the attack rows are doubled first, then cancel
+  your own incoming, and the rest is sent as usual; the Echo is used even when the whole attack goes
+  to cancelling, and a lock of 0 or 1 lines leaves it ready. It does not touch Rubble charges, and
+  it ends with the round. A Sweep (on yourself) waits in your incoming and, after your next lock,
+  removes your bottom 2 rows and adds 2 empty rows on top, so everything above drops by 2;
+  charges in the swept rows are lost, swept rows do not count as lines cleared, and it cannot
+  overflow. A Settle waits the same way and, when it lands, makes the solid blocks (tetromino,
+  rubble and charge alike) in every column fall straight down to the floor, in order; a row it
+  fills stays until your next lock clears it, like a Spike. A Shield (on yourself, at once) sets
+  your incoming rows to 0 and removes waiting Spikes and Tilts; your own waiting Sweeps and Settles
+  stay. Sweep and Settle share the 10-charge cap with Spike and Tilt, in fired order, and are lost
+  past it. After a lock the order is: bank the cleared rows' charges, cancel and send (with Echo),
+  place earned charges, land your own Sweeps and Settles, then the rows, then each Spike and Tilt
+  (each kind in fired order), then the knock-out check. Help you fired lands before the attacks, so
+  a Sweep can make room for rubble that would otherwise push the stack over the top. Earned charges are drawn from all eight kinds, evenly.
+  Rows a Spike or a Settle fills clear with the piece's own at the next lock, so one lock can clear
+  more than 4 lines: it sends 3 rubble rows, as 4 lines do, and earns a charge for every 2 lines.
 
   Effects that only change what a player sees (hiding the board, swapping controls) are left out on
   purpose: the server cannot enforce them, and a modified client could ignore them.
