@@ -328,6 +328,7 @@ function endOnlineRound(heading: string): void {
   phase = 'over';
   window.clearTimeout(goTimer);
   showCountdown('');
+  say('');
   showOverlay(heading, NEXT_ROUND_TEXT);
   syncButtons();
 }
@@ -476,9 +477,8 @@ function useBank(command: BankCommand): void {
   if (send !== null) {
     online.send(send);
   }
-  if (text !== null) {
-    say(text);
-  }
+  // A reason stays up until the next charge key: a charge that goes clears it.
+  say(text ?? '');
 }
 
 const CHARGE_KEYS: Readonly<Record<string, BankCommand>> = {

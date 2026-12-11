@@ -11,7 +11,8 @@ import { normaliseRoomCode } from '../protocol/roomCode';
 
 const ERROR_TEXT: Readonly<Record<ErrorCode, string>> = {
   invalidMessage: 'The room server did not understand that. Try again.',
-  protocolMismatch: 'This page is out of date. Reload it to play.',
+  // The page or the room server may be mid-update: either side can be the older one.
+  protocolMismatch: 'The game was just updated. Reload this page in a few minutes to play.',
   roomNotFound: 'No room has that code. Check it and try again.',
   roomFull: `That room is full: ${MAX_SEATS} players is the most.`,
   notHost: 'Only the host can start a round.',

@@ -206,12 +206,13 @@ function landOn(target: RoundPlayer, charge: AttackCharge): RoundPlayer {
 /**
  * Fires the front charge of `seat`'s bank. An attack charge leaves the bank and waits on the aim's
  * incoming until their next lock. The same round comes back when nothing changes: the seat is out,
- * the bank is empty, the charge does nothing fired that way (every charge so far works only at the
- * aim), or there is no aim.
+ * the bank is empty, the charge does nothing fired that way (an attack charge works only at the aim),
+ * or there is no aim.
  */
 export function fireCharge(round: Round, seat: Seat, at: 'aim' | 'self'): Round {
   const player = round.players.find((candidate) => candidate.seat === seat);
   const charge = player?.bank[0];
+  // `isAttackCharge` adds nothing to `worksWhenFired` today; it narrows the kind for `landOn`.
   if (player === undefined || charge === undefined || !worksWhenFired(charge, at) || !isAttackCharge(charge)) {
     return round;
   }

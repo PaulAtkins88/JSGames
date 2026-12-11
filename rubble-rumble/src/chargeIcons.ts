@@ -48,7 +48,11 @@ export function drawChargeIcon(
       ctx.lineTo(right - (right - left) * 0.3, bottom - (bottom - top) * 0.15);
       ctx.lineTo(left, bottom - (bottom - top) * 0.15);
       break;
-    default:
+    case 'leech':
+    case 'echo':
+    case 'sweep':
+    case 'settle':
+    case 'shield':
       ctx.moveTo(mid, top);
       ctx.lineTo(right, y + size / 2);
       ctx.lineTo(mid, bottom);
