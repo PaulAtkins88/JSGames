@@ -9,7 +9,16 @@ import {
 } from '../../../../rubble-rumble/src/protocol/messages';
 import type { Board } from '../../../../rubble-rumble/src/rules/cells';
 import type { Placement } from '../../../../rubble-rumble/src/rules/placement';
-import { isInRound, lockForSeat, newRound, removeFromRound, setAim, type Round } from './round';
+import {
+  cycleBankInRound,
+  fireCharge,
+  isInRound,
+  lockForSeat,
+  newRound,
+  removeFromRound,
+  setAim,
+  type Round,
+} from './round';
 
 /** A player in the room. `inRound` is not stored: it is derived from `Room.round`. */
 export interface RoomPlayer {
@@ -149,11 +158,16 @@ export function startRound(room: Room, seat: Seat, seed: number): StartOutcome {
 }
 
 /** One lock from a seat in the round. A knockout that leaves one player ends the round with that player winning. */
-export function lockInRound(room: Room, seat: Seat, placement: Placement, drawGapColumn: () => number): LockOutcome {
+export function lockInRound(
+  room: Room,
+  seat: Seat,
+  placement: Placement,
+  drawBelow: (bound: number) => number,
+): LockOutcome {
   if (room.round === null) {
     return { type: 'ignored' };
   }
-  const outcome = lockForSeat(room.round, seat, placement, drawGapColumn);
+  const outcome = lockForSeat(room.round, seat, placement, drawBelow);
   switch (outcome.type) {
     case 'notInRound':
       return { type: 'ignored' };
@@ -181,6 +195,24 @@ export function aimInRound(room: Room, seat: Seat, target: Seat): Room {
     return room;
   }
   const round = setAim(room.round, seat, target);
+  return round === room.round ? room : { ...room, round };
+}
+
+/** Fires the front charge of a player's bank. The same room comes back when there is no round or nothing changes. */
+export function fireInRound(room: Room, seat: Seat, at: 'aim' | 'self'): Room {
+  if (room.round === null) {
+    return room;
+  }
+  const round = fireCharge(room.round, seat, at);
+  return round === room.round ? room : { ...room, round };
+}
+
+/** Moves the front charge of a player's bank to the back. The same room comes back when nothing changes. */
+export function cycleInRound(room: Room, seat: Seat): Room {
+  if (room.round === null) {
+    return room;
+  }
+  const round = cycleBankInRound(room.round, seat);
   return round === room.round ? room : { ...room, round };
 }
 

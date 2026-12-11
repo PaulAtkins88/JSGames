@@ -8,16 +8,18 @@ import {
   type ServerMessage,
 } from '../../../../rubble-rumble/src/protocol/messages';
 import { pieceAt } from '../../../../rubble-rumble/src/rules/bag';
-import { createBoard } from '../../../../rubble-rumble/src/rules/cells';
+import { createBoard, type ChargeKind } from '../../../../rubble-rumble/src/rules/cells';
 import { landingPiece, spawnPiece } from '../../../../src/shared/blocks/piece';
 import {
   handleDisconnect,
   handleMessage,
+  roundChanges,
   type Broadcast,
   type ConnectionOutcome,
   type SocketState,
 } from './connection';
 import { createRoom, roomStateMessage, type Room } from './room';
+import { newRound, type Round, type RoundPlayer } from './round';
 import { dropAtSpawn } from '../../test/spawnDrops';
 
 const CODE = 'ABCD';
@@ -107,6 +109,9 @@ describe('handleMessage', () => {
 
   it('gives protocolMismatch for an old version', () => {
     const outcome = handleMessage(null, CODE, creating, create('Paul', 0), drawUint32);
+    expect(handleMessage(null, CODE, creating, create('Paul', 1), drawUint32).replies).toEqual(
+      error('protocolMismatch'),
+    );
     expect(outcome.replies).toEqual(error('protocolMismatch'));
     expect(outcome.close).toBe(true);
   });
@@ -422,7 +427,7 @@ describe('line-clear attacks', () => {
     const outcome = act(room, 1, verticalI(room));
     expect(outcome.replies).toEqual([{ type: 'lockAccepted', pieceIndex: 0, linesCleared: 4, effects: [] }]);
     expect(outcome.broadcasts.map((broadcast) => broadcast.message.type)).toEqual(['boardChanged', 'incoming']);
-    expect(outcome.broadcasts[1]).toEqual(only(2, { type: 'incoming', rows: 3 }));
+    expect(outcome.broadcasts[1]).toEqual(only(2, { type: 'incoming', rows: 3, charges: [] }));
   });
 
   it('lockAccepted carries the rubble that lands, with gap columns from the random source', () => {
@@ -435,7 +440,7 @@ describe('line-clear attacks', () => {
       { type: 'lockAccepted', pieceIndex: 0, linesCleared: 0, effects: [{ kind: 'rubbleRows', gapColumns: [4, 5] }] },
     ]);
     expect(outcome.broadcasts.map((broadcast) => broadcast.message.type)).toEqual(['boardChanged', 'incoming']);
-    expect(outcome.broadcasts[1]).toEqual(only(2, { type: 'incoming', rows: 0 }));
+    expect(outcome.broadcasts[1]).toEqual(only(2, { type: 'incoming', rows: 0, charges: [] }));
   });
 });
 
@@ -472,5 +477,157 @@ describe('handleDisconnect mid-round', () => {
       only(1, { type: 'aimChanged', seat: 3 }),
       all(roomStateMessage(roomAfter(change))),
     ]);
+  });
+});
+
+/** `room` with the given fields set on one player of its round. */
+const withPlayer = (room: Room, seat: Seat, fields: Partial<RoundPlayer>): Room => ({
+  ...room,
+  round: room.round && {
+    ...room.round,
+    players: room.round.players.map((p) => (p.seat === seat ? { ...p, ...fields } : p)),
+  },
+});
+
+describe('charges', () => {
+  const bankChanged = (bank: readonly ChargeKind[]): ServerMessage => ({ type: 'bankChanged', bank });
+
+  it('fires the front charge: the firer hears the bank, the target hears incoming, nobody else', () => {
+    const room = withPlayer(playingRoom(3), 1, { bank: ['rubble', 'spike'], aim: 2 });
+    const rubble = act(room, 1, { type: 'fireCharge', at: 'aim' });
+    expect(rubble.replies).toEqual([]);
+    expect(rubble.broadcasts).toEqual([
+      only(1, bankChanged(['spike'])),
+      only(2, { type: 'incoming', rows: 1, charges: [] }),
+    ]);
+    const spike = act(roomAfter(rubble), 1, { type: 'fireCharge', at: 'aim' });
+    expect(spike.broadcasts).toEqual([
+      only(1, bankChanged([])),
+      only(2, { type: 'incoming', rows: 1, charges: ['spike'] }),
+    ]);
+  });
+
+  it('tells a target about a Tilt in order with the others', () => {
+    const room = withPlayer(withPlayer(playingRoom(2), 1, { bank: ['tilt'] }), 2, { incomingCharges: ['spike'] });
+    const outcome = act(room, 1, { type: 'fireCharge', at: 'aim' });
+    expect(outcome.broadcasts[1]).toEqual(only(2, { type: 'incoming', rows: 0, charges: ['spike', 'tilt'] }));
+  });
+
+  it('sends bankChanged for a cycle, to that player only', () => {
+    const room = withPlayer(playingRoom(2), 2, { bank: ['rubble', 'tilt', 'spike'] });
+    const outcome = act(room, 2, { type: 'cycleBank' });
+    expect(outcome.broadcasts).toEqual([only(2, bankChanged(['tilt', 'spike', 'rubble']))]);
+  });
+
+  it('answers nothing when nothing changes', () => {
+    const room = withPlayer(playingRoom(2), 1, { bank: ['rubble'] });
+    for (const message of [{ type: 'fireCharge', at: 'self' }, { type: 'cycleBank' }] as const) {
+      const outcome = act(room, 1, message);
+      expect(outcome).toMatchObject({ room, replies: [], broadcasts: [], close: false });
+    }
+    const empty = playingRoom(2);
+    expect(act(empty, 1, { type: 'fireCharge', at: 'aim' })).toMatchObject({
+      room: empty,
+      replies: [],
+      broadcasts: [],
+    });
+    const lobby = roomWith(2);
+    expect(act(lobby, 1, { type: 'fireCharge', at: 'aim' })).toMatchObject({
+      room: lobby,
+      replies: [],
+      broadcasts: [],
+    });
+    expect(act(lobby, 1, { type: 'cycleBank' })).toMatchObject({ room: lobby, replies: [], broadcasts: [] });
+  });
+
+  it('refuses a fireCharge from a socket that has no seat yet', () => {
+    const outcome = handleMessage(roomWith(2), CODE, joining, send({ type: 'fireCharge', at: 'aim' }), drawUint32);
+    expect(outcome.replies).toEqual(error('invalidMessage'));
+  });
+
+  it('lands Spike and Tilt at the target lock, as effects in lockAccepted, and clears incoming', () => {
+    const room = withPlayer(playingRoom(2), 2, { incoming: 1, incomingCharges: ['tilt', 'spike'] });
+    const draws = [4, 0, 6];
+    const outcome = handleMessage(room, CODE, seatedAt(2), send(nextLock(room, 2)), () => draws.shift() ?? 0);
+    expect(outcome.replies).toEqual([
+      {
+        type: 'lockAccepted',
+        pieceIndex: 0,
+        linesCleared: 0,
+        effects: [
+          { kind: 'rubbleRows', gapColumns: [4] },
+          { kind: 'tilt', direction: -1 },
+          { kind: 'spike', column: 6 },
+        ],
+      },
+    ]);
+    expect(outcome.broadcasts.map((broadcast) => broadcast.message.type)).toEqual(['boardChanged', 'incoming']);
+    expect(outcome.broadcasts[1]).toEqual(only(2, { type: 'incoming', rows: 0, charges: [] }));
+  });
+
+  it('draws with the modulus of the bound', () => {
+    const room = withPlayer(playingRoom(2), 2, { incomingCharges: ['spike', 'tilt'] });
+    const draws = [27, 7];
+    const outcome = handleMessage(room, CODE, seatedAt(2), send(nextLock(room, 2)), () => draws.shift() ?? 0);
+    expect(outcome.replies).toMatchObject([
+      {
+        effects: [
+          { kind: 'spike', column: 7 },
+          { kind: 'tilt', direction: 1 },
+        ],
+      },
+    ]);
+  });
+});
+
+describe('roundChanges', () => {
+  const round = (...players: Partial<RoundPlayer>[]): Round => {
+    const base = newRound(SEED, [1, 2]);
+    return { ...base, players: base.players.map((p, index) => ({ ...p, ...players[index] })) };
+  };
+
+  it('sends nothing when the bank and incoming only differ by identity', () => {
+    const before = round({ bank: ['rubble'], incomingCharges: ['tilt'] }, {});
+    const after = round({ bank: ['rubble'], incomingCharges: ['tilt'] }, {});
+    expect(roundChanges(before, after)).toEqual([]);
+  });
+
+  it('sends bankChanged when the bank contents change, and only to that player', () => {
+    expect(roundChanges(round({}, {}), round({ bank: ['spike'] }, {}))).toEqual([
+      only(1, { type: 'bankChanged', bank: ['spike'] }),
+    ]);
+    expect(roundChanges(round({ bank: ['spike'] }, {}), round({ bank: [] }, {}))).toEqual([
+      only(1, { type: 'bankChanged', bank: [] }),
+    ]);
+  });
+
+  it('sends incoming with its charges when rows or charges change', () => {
+    expect(roundChanges(round({}, {}), round({}, { incomingCharges: ['tilt'] }))).toEqual([
+      only(2, { type: 'incoming', rows: 0, charges: ['tilt'] }),
+    ]);
+    expect(
+      roundChanges(round({}, { incomingCharges: ['tilt'] }), round({}, { incoming: 2, incomingCharges: ['tilt'] })),
+    ).toEqual([only(2, { type: 'incoming', rows: 2, charges: ['tilt'] })]);
+  });
+
+  it('sends a new round only the aims, since every bank and incoming is empty', () => {
+    expect(roundChanges(null, round({}, {})).map((broadcast) => broadcast.message.type)).toEqual([
+      'aimChanged',
+      'aimChanged',
+    ]);
+  });
+
+  it('sends a player new in the round their bank and incoming when they are not empty', () => {
+    const after = round({ bank: ['tilt'], incoming: 1 }, {});
+    expect(roundChanges(null, after).map((broadcast) => broadcast.message)).toEqual([
+      { type: 'aimChanged', seat: 2 },
+      { type: 'incoming', rows: 1, charges: [] },
+      { type: 'bankChanged', bank: ['tilt'] },
+      { type: 'aimChanged', seat: 1 },
+    ]);
+  });
+
+  it('sends nothing when the round is over', () => {
+    expect(roundChanges(round({}, {}), null)).toEqual([]);
   });
 });

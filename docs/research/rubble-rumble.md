@@ -226,6 +226,16 @@ and the words in bold are defined in `CONTEXT.md`.
   | Settle | defence | blocks fall straight down to fill the gaps under them   |
   | Shield | defence | clear your incoming                                     |
 
+  How the attack charges work, settled when they were built (#25): a Rubble charge adds one row to
+  the target's incoming, so a line clear can cancel it like any other row. A Spike stacks 3 rubble
+  squares on the highest block of a column the server draws (on the floor when the column is empty);
+  squares that do not fit push off the top and knock the player out, and a row the spike fills clears
+  at the player's next lock. A Tilt shifts every row one column, left or right as the server draws,
+  and the square pushed off one side comes back on the other, so no row fills or loses blocks. After
+  a lock the server first places earned charges, then lands the incoming rows, then each Spike and
+  Tilt in the order they were fired. Until the tactic and defence charges are built (#26), only the
+  attack charges are placed on stacks.
+
   Effects that only change what a player sees (hiding the board, swapping controls) are left out on
   purpose: the server cannot enforce them, and a modified client could ignore them.
 

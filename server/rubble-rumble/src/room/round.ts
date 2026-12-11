@@ -1,10 +1,21 @@
 import type { BoardEffect, LockRejection, Seat } from '../../../../rubble-rumble/src/protocol/messages';
 import { nextAim } from '../../../../rubble-rumble/src/rules/aim';
 import { pieceAt } from '../../../../rubble-rumble/src/rules/bag';
-import { createBoard, type Board } from '../../../../rubble-rumble/src/rules/cells';
+import { applyEffects } from '../../../../rubble-rumble/src/rules/effects';
+import type { AttackCharge, LandingCharge } from '../../../../rubble-rumble/src/rules/charges';
+import { createBoard, BOARD_WIDTH, type Board, type ChargeKind } from '../../../../rubble-rumble/src/rules/cells';
+import {
+  MAX_INCOMING_CHARGES,
+  addToBank,
+  chargesEarned,
+  cycleBank,
+  drawChargePlacements,
+  isAttackCharge,
+  worksWhenFired,
+} from '../../../../rubble-rumble/src/rules/charges';
 import { lockAndClear } from '../../../../rubble-rumble/src/rules/lock';
 import { checkPlacement, type Placement } from '../../../../rubble-rumble/src/rules/placement';
-import { addIncoming, addRubbleRows, attackRows, cancelIncoming } from '../../../../rubble-rumble/src/rules/rubble';
+import { addIncoming, attackRows, cancelIncoming } from '../../../../rubble-rumble/src/rules/rubble';
 import { spawnPiece } from '../../../../src/shared/blocks/piece';
 
 /** One player still in a round: the server's own copy of their board and which piece they lock next. */
@@ -16,6 +27,12 @@ export interface RoundPlayer {
   readonly aim: Seat | null;
   /** Rubble rows waiting to land on this player at their next lock. */
   readonly incoming: number;
+  /** Spike and Tilt charges fired at this player, in the order they were fired. They land at their next lock. */
+  readonly incomingCharges: readonly LandingCharge[];
+  /** Charges banked from cleared rows, front charge first. */
+  readonly bank: readonly ChargeKind[];
+  /** Lines cleared towards the player's next charge on their stack. */
+  readonly linesTowardCharge: number;
 }
 
 /**
@@ -59,6 +76,9 @@ export const newRound = (seed: number, seats: readonly Seat[]): Round => ({
     nextPieceIndex: 0,
     aim: nextAim(seats, seat, seat),
     incoming: 0,
+    incomingCharges: [],
+    bank: [],
+    linesTowardCharge: 0,
   })),
 });
 
@@ -88,34 +108,41 @@ export function setAim(round: Round, seat: Seat, target: Seat): Round {
   };
 }
 
-interface IncomingLanding {
-  readonly board: Board;
-  readonly overflowed: boolean;
-  readonly effects: readonly BoardEffect[];
-}
-
-/** Lands `incoming` rubble rows on a board, one drawn gap column each, as the effects the page replays. */
-function landIncoming(board: Board, incoming: number, drawGapColumn: () => number): IncomingLanding {
-  if (incoming === 0) {
-    return { board, overflowed: false, effects: [] };
-  }
-  const gapColumns = Array.from({ length: incoming }, () => drawGapColumn());
-  const landed = addRubbleRows(board, gapColumns);
-  return { ...landed, effects: [{ kind: 'rubbleRows', gapColumns }] };
+/** The effects that land the player's waiting incoming: rubble rows first, then each Spike and Tilt in the order fired. */
+function landingEffects(
+  incoming: number,
+  charges: readonly LandingCharge[],
+  drawBelow: (bound: number) => number,
+): readonly BoardEffect[] {
+  const rows: readonly BoardEffect[] =
+    incoming > 0
+      ? [{ kind: 'rubbleRows', gapColumns: Array.from({ length: incoming }, () => drawBelow(BOARD_WIDTH)) }]
+      : [];
+  const landings = charges.map((charge): BoardEffect => {
+    switch (charge) {
+      case 'spike':
+        return { kind: 'spike', column: drawBelow(BOARD_WIDTH) };
+      case 'tilt':
+        return { kind: 'tilt', direction: drawBelow(2) === 0 ? -1 : 1 };
+    }
+  });
+  return [...rows, ...landings];
 }
 
 /**
- * Checks one lock from `seat` with the shared placement rules and, when it passes, locks it. The
- * lock's line clear first cancels the locker's own incoming and sends the rest to their aim, then
- * the locker's remaining incoming lands as rubble (`drawGapColumn` picks each row's gap). A player
- * whose next piece has no room to spawn, or whose board overflows, is knocked out and leaves
+ * Checks one lock from `seat` with the shared placement rules and, when it passes, locks it. Then,
+ * in order: the cleared rows' charges go to the bank; the line clear cancels the locker's own
+ * incoming rows and sends the rest to their aim; charges earned go on the stack; the locker's
+ * remaining incoming lands (rubble rows, then each Spike and Tilt in fired order). Every random
+ * choice comes from `drawBelow` (a whole number from 0 up to, but not including, its argument). A
+ * player whose next piece has no room to spawn, or whose board overflows, is knocked out and leaves
  * `round.players`.
  */
 export function lockForSeat(
   round: Round,
   seat: Seat,
   placement: Placement,
-  drawGapColumn: () => number,
+  drawBelow: (bound: number) => number,
 ): RoundLockOutcome {
   const player = round.players.find((candidate) => candidate.seat === seat);
   if (player === undefined) {
@@ -128,8 +155,22 @@ export function lockForSeat(
   }
   const locked = lockAndClear(player.board, checked.piece);
   const { incoming, sent } = cancelIncoming(attackRows(locked.linesCleared), player.incoming);
-  const { board, overflowed, effects } = landIncoming(locked.board, incoming, drawGapColumn);
-  const updated: RoundPlayer = { ...player, board, nextPieceIndex: nextPieceIndex + 1, incoming: 0 };
+  const earned = chargesEarned(player.linesTowardCharge, locked.linesCleared);
+  const placed = drawChargePlacements(locked.board, earned.charges, drawBelow);
+  const effects: readonly BoardEffect[] = [
+    ...(placed.length > 0 ? [{ kind: 'chargesPlaced' as const, charges: placed }] : []),
+    ...landingEffects(incoming, player.incomingCharges, drawBelow),
+  ];
+  const { board, overflowed } = applyEffects(locked.board, effects);
+  const updated: RoundPlayer = {
+    ...player,
+    board,
+    nextPieceIndex: nextPieceIndex + 1,
+    incoming: 0,
+    incomingCharges: [],
+    bank: addToBank(player.bank, locked.banked),
+    linesTowardCharge: earned.towardNext,
+  };
   const knockedOut = overflowed || spawnPiece(board, pieceAt(round.seed, nextPieceIndex + 1)) === null;
   const players = round.players.map((candidate) => {
     if (candidate === player) {
@@ -148,5 +189,60 @@ export function lockForSeat(
     board,
     effects,
     knockedOut,
+  };
+}
+
+/** Where a fired attack charge waits: Rubble as an incoming row, Spike and Tilt in the waiting charges (extras past the cap are lost). */
+function landOn(target: RoundPlayer, charge: AttackCharge): RoundPlayer {
+  switch (charge) {
+    case 'rubble':
+      return { ...target, incoming: addIncoming(target.incoming, 1) };
+    case 'spike':
+    case 'tilt':
+      return { ...target, incomingCharges: [...target.incomingCharges, charge].slice(0, MAX_INCOMING_CHARGES) };
+  }
+}
+
+/**
+ * Fires the front charge of `seat`'s bank. An attack charge leaves the bank and waits on the aim's
+ * incoming until their next lock. The same round comes back when nothing changes: the seat is out,
+ * the bank is empty, the charge does nothing fired that way (an attack charge works only at the aim),
+ * or there is no aim.
+ */
+export function fireCharge(round: Round, seat: Seat, at: 'aim' | 'self'): Round {
+  const player = round.players.find((candidate) => candidate.seat === seat);
+  const charge = player?.bank[0];
+  // `isAttackCharge` adds nothing to `worksWhenFired` today; it narrows the kind for `landOn`.
+  if (player === undefined || charge === undefined || !worksWhenFired(charge, at) || !isAttackCharge(charge)) {
+    return round;
+  }
+  const target = round.players.find((candidate) => candidate.seat === player.aim);
+  if (target === undefined) {
+    return round;
+  }
+  return {
+    ...round,
+    players: round.players.map((candidate) => {
+      if (candidate === player) {
+        return { ...player, bank: player.bank.slice(1) };
+      }
+      return candidate === target ? landOn(target, charge) : candidate;
+    }),
+  };
+}
+
+/** Moves the front charge of `seat`'s bank to the back. The same round comes back when nothing changes. */
+export function cycleBankInRound(round: Round, seat: Seat): Round {
+  const player = round.players.find((candidate) => candidate.seat === seat);
+  if (player === undefined) {
+    return round;
+  }
+  const bank = cycleBank(player.bank);
+  if (bank === player.bank) {
+    return round;
+  }
+  return {
+    ...round,
+    players: round.players.map((candidate) => (candidate === player ? { ...player, bank } : candidate)),
   };
 }

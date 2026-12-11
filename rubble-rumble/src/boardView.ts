@@ -1,17 +1,16 @@
 import { pieceShape, type ActivePiece } from '../../src/shared/blocks/piece';
-import { CHARGE_COLOUR, RUBBLE_COLOUR, TETROMINO_COLOURS } from './colours';
+import { drawChargeIcon } from './chargeIcons';
+import { RUBBLE_COLOUR, TETROMINO_COLOURS } from './colours';
 import { BOARD_HEIGHT, BOARD_WIDTH, type Board, type BoardCell } from './rules/cells';
 
 /** Canvas drawing for a board, shared by the main board and the mini boards. */
 
-function colourOf(cell: BoardCell): string {
+function colourOf(cell: Exclude<BoardCell, { kind: 'charge' }>): string {
   switch (cell.kind) {
     case 'tetromino':
       return TETROMINO_COLOURS[cell.name];
     case 'rubble':
       return RUBBLE_COLOUR;
-    case 'charge':
-      return CHARGE_COLOUR;
   }
 }
 
@@ -39,7 +38,9 @@ export function drawBoard(ctx: CanvasRenderingContext2D, board: Board | null, ce
     for (let c = 0; c < BOARD_WIDTH; c++) {
       ctx.strokeRect(c * cellSize + 0.5, r * cellSize + 0.5, cellSize - 1, cellSize - 1);
       const cell = board?.[r]?.[c];
-      if (cell) {
+      if (cell?.kind === 'charge') {
+        drawChargeIcon(ctx, cell.charge, c * cellSize, r * cellSize, cellSize);
+      } else if (cell) {
         ctx.fillStyle = colourOf(cell);
         fillCell(ctx, cellSize, r, c);
       }

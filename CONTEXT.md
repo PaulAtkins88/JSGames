@@ -116,8 +116,9 @@ drop goes to (`landingPiece`).
 row with one gap.
 _Avoid_: garbage, junk lines
 
-**Incoming**: the attacks waiting to land on a player. They land right after that player's next
-lock, never while a tetromino is falling.
+**Incoming**: the attacks waiting to land on a player: rubble rows (a line-clear attack or a Rubble
+charge), then each Spike and Tilt in the order they were fired. They land right after that player's
+next lock, never while a tetromino is falling.
 _Avoid_: pending, queue (in prose)
 
 **Cancel**: a line-clear attack removing rows from the attacker's own incoming before anything is
@@ -128,8 +129,15 @@ _Avoid_: block, counter, offset
 row is cleared. There are eight kinds: Rubble, Spike, Tilt, Leech, Echo, Sweep, Settle and Shield.
 _Avoid_: special, power-up, item
 
-**Bank**: the charges a player holds, ready to fire.
+**Bank**: the charges a player holds, ready to fire: up to 5, the **front charge** first. `E` fires
+the front charge at the aim, `Q` on yourself, and `R` moves it to the back. A charge fired the wrong
+way (an attack charge on yourself) does nothing and stays in the bank.
 _Avoid_: inventory
+
+**Attack charge**: Rubble (one rubble row), Spike (3 rubble squares stacked on the highest block of a
+random column) and Tilt (every row shifts one column left or right, the square pushed off one side
+coming back on the other). Fired at the aim, they wait in the target's incoming.
+_Avoid_: weapon
 
 ## Versioning (trunk-based)
 

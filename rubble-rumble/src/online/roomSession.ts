@@ -15,6 +15,7 @@ export type RoundMessage = Extract<
       | 'boardChanged'
       | 'aimChanged'
       | 'incoming'
+      | 'bankChanged'
       | 'roundOver';
   }
 >;

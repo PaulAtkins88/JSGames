@@ -23,4 +23,25 @@ describe('lockAndClear', () => {
     expect(result.board[19]?.[0]).toEqual(rubble);
     expect(result.board[18]?.every((cell) => cell === null)).toBe(true);
   });
+
+  it('banks the charges of the cleared rows, top to bottom and left to right', () => {
+    const charge = (name: 'spike' | 'tilt' | 'rubble'): BoardCell => ({ kind: 'charge', charge: name });
+    const gapRow = (charges: Readonly<Record<number, BoardCell>>): (BoardCell | null)[] =>
+      Array.from({ length: 10 }, (_, col) => (col < 2 ? null : (charges[col] ?? rubble)));
+    const board: Board = [
+      ...createBoard().slice(0, 17),
+      // A charge in a row that does not clear stays on the board and is not banked.
+      [charge('rubble'), ...Array<null>(9).fill(null)],
+      gapRow({ 8: charge('tilt'), 3: charge('spike') }),
+      gapRow({ 5: charge('rubble') }),
+    ];
+    const result = lockAndClear(board, { name: 'O', rotation: 0, row: 18, col: 0 });
+    expect(result.linesCleared).toBe(2);
+    expect(result.banked).toEqual(['spike', 'tilt', 'rubble']);
+    expect(result.board[19]?.[0]).toEqual(charge('rubble'));
+  });
+
+  it('banks nothing when no row clears', () => {
+    expect(lockAndClear(createBoard(), { name: 'O', rotation: 0, row: 18, col: 0 }).banked).toEqual([]);
+  });
 });

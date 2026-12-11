@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { Seat } from '../../../../rubble-rumble/src/protocol/messages';
-import { createBoard, type Board } from '../../../../rubble-rumble/src/rules/cells';
+import { createBoard, type Board, type BoardCell, type ChargeKind } from '../../../../rubble-rumble/src/rules/cells';
 import type { Placement } from '../../../../rubble-rumble/src/rules/placement';
 import { pieceAt } from '../../../../rubble-rumble/src/rules/bag';
 import { lockAndClear } from '../../../../rubble-rumble/src/rules/lock';
 import { addRubbleRows } from '../../../../rubble-rumble/src/rules/rubble';
 import { landingPiece, spawnPiece } from '../../../../src/shared/blocks/piece';
+import { applyEffects } from '../../../../rubble-rumble/src/rules/effects';
+import { MAX_INCOMING_CHARGES } from '../../../../rubble-rumble/src/rules/charges';
 import {
+  cycleBankInRound,
+  fireCharge,
   isInRound,
   lockForSeat,
   newRound,
@@ -17,6 +21,7 @@ import {
   type RoundPlayer,
 } from './round';
 import { dropAtSpawn } from '../../test/spawnDrops';
+import { EARNABLE_CHARGES } from '../../../../rubble-rumble/src/rules/charges';
 
 const SEED = 12345;
 const NO_GAP = (): number => {
@@ -52,13 +57,33 @@ const topOut = (start: Round, seat: Seat): { round: Round; locks: number } => {
   throw new Error('never knocked out');
 };
 
+const player = (seat: Seat, extra: Partial<RoundPlayer> = {}): RoundPlayer => ({
+  seat,
+  board: createBoard(),
+  nextPieceIndex: 0,
+  aim: null,
+  incoming: 0,
+  incomingCharges: [],
+  bank: [],
+  linesTowardCharge: 0,
+  ...extra,
+});
+
+const playerOf = (round: Round, seat: Seat): RoundPlayer => {
+  const found = round.players.find((candidate) => candidate.seat === seat);
+  if (found === undefined) {
+    throw new Error(`seat ${seat} is not in the round`);
+  }
+  return found;
+};
+
 describe('newRound', () => {
   it('puts every seat on an empty board with piece 0 next', () => {
     expect(newRound(SEED, [1, 3])).toEqual({
       seed: SEED,
       players: [
-        { seat: 1, board: createBoard(), nextPieceIndex: 0, aim: 3, incoming: 0 },
-        { seat: 3, board: createBoard(), nextPieceIndex: 0, aim: 1, incoming: 0 },
+        { ...player(1), aim: 3 },
+        { ...player(3), aim: 1 },
       ],
     });
   });
@@ -120,7 +145,7 @@ describe('lockForSeat', () => {
     if (onFloor === null) {
       throw new Error('piece 0 should spawn on an empty board');
     }
-    const round: Round = { seed: SEED, players: [{ seat: 1, board: wall, nextPieceIndex: 0, aim: null, incoming: 0 }] };
+    const round: Round = { seed: SEED, players: [player(1, { board: wall })] };
     expect(lockForSeat(round, 1, onFloor, NO_GAP)).toEqual({
       type: 'rejected',
       reason: 'unreachable',
@@ -177,23 +202,6 @@ const verticalI = (board: Board, col: number) => {
   }
   const landed = landingPiece(board, { ...spawned, rotation: 1, col });
   return { pieceIndex: 0, rotation: landed.rotation, row: landed.row, col: landed.col };
-};
-
-const player = (seat: Seat, extra: Partial<RoundPlayer> = {}): RoundPlayer => ({
-  seat,
-  board: createBoard(),
-  nextPieceIndex: 0,
-  aim: null,
-  incoming: 0,
-  ...extra,
-});
-
-const playerOf = (round: Round, seat: Seat): RoundPlayer => {
-  const found = round.players.find((candidate) => candidate.seat === seat);
-  if (found === undefined) {
-    throw new Error(`seat ${seat} is not in the round`);
-  }
-  return found;
 };
 
 describe('line-clear attacks', () => {
@@ -274,6 +282,286 @@ describe('line-clear attacks', () => {
     expect(outcome.knockedOut).toBe(true);
     expect(playerOf(outcome.round, 1).aim).toBe(3);
     expect(playerOf(outcome.round, 3).aim).toBe(1);
+  });
+});
+
+/** Draws from a queue of numbers, whatever the bound (the code under test reduces them itself). */
+const drawing = (values: number[]) => (): number => values.shift() ?? 0;
+
+const chargeCell = (charge: ChargeKind): BoardCell => ({ kind: 'charge', charge });
+
+describe('earning charges', () => {
+  const seed = seedStartingWith('I');
+
+  it('puts a charge on the stack for every two lines, as a chargesPlaced effect', () => {
+    // Five rows with a well: the I clears four and leaves one row of nine blocks.
+    const board = stackWithGap(5, 0);
+    const round: Round = { seed, players: [player(1, { board, aim: 2 }), player(2, { aim: 1 })] };
+    const outcome = accepted(lockForSeat(round, 1, verticalI(board, 0), drawing([0, 1, 0, 2])));
+    expect(outcome.effects).toEqual([
+      {
+        kind: 'chargesPlaced',
+        charges: [
+          { row: 19, col: 1, charge: EARNABLE_CHARGES[1] },
+          { row: 19, col: 2, charge: EARNABLE_CHARGES[2] },
+        ],
+      },
+    ]);
+    expect(outcome.board[19]?.[1]).toEqual(chargeCell(EARNABLE_CHARGES[1] ?? 'rubble'));
+    expect(outcome.board[19]?.[2]).toEqual(chargeCell(EARNABLE_CHARGES[2] ?? 'rubble'));
+    expect(playerOf(outcome.round, 1)).toMatchObject({ linesTowardCharge: 0, bank: [] });
+  });
+
+  it('carries a single line over to the next lock, then earns a charge', () => {
+    const board = stackWithGap(1, 0);
+    const round: Round = { seed, players: [player(1, { board, aim: 2 }), player(2, { aim: 1 })] };
+    const first = accepted(lockForSeat(round, 1, verticalI(board, 0), NO_GAP));
+    expect(first.effects).toEqual([]);
+    expect(playerOf(first.round, 1).linesTowardCharge).toBe(1);
+
+    // Next lock, with one line already carried: one charge on the three I squares left in column 1.
+    const next = stackWithGap(1, 1).map((row, index) => (index < 19 ? row.map(() => null) : row));
+    const carried: Round = {
+      seed,
+      players: [player(1, { board: next, aim: 2, linesTowardCharge: 1 }), player(2, { aim: 1 })],
+    };
+    const second = accepted(lockForSeat(carried, 1, verticalI(next, 1), drawing([0, 2])));
+    expect(second.effects).toEqual([
+      { kind: 'chargesPlaced', charges: [{ row: 17, col: 1, charge: EARNABLE_CHARGES[2] }] },
+    ]);
+    expect(playerOf(second.round, 1).linesTowardCharge).toBe(0);
+  });
+
+  it('keeps the odd line when four lines meet a carry of one: two charges, one carried', () => {
+    const board = stackWithGap(5, 0);
+    const round: Round = { seed, players: [player(1, { board, aim: 2, linesTowardCharge: 1 }), player(2, { aim: 1 })] };
+    const outcome = accepted(lockForSeat(round, 1, verticalI(board, 0), drawing([0, 0, 0, 0])));
+    expect(outcome.effects).toHaveLength(1);
+    expect(playerOf(outcome.round, 1).linesTowardCharge).toBe(1);
+  });
+
+  it('puts no charge on an empty stack, and the lines still count', () => {
+    const board = stackWithGap(4, 0);
+    const round: Round = { seed, players: [player(1, { board, aim: 2 }), player(2, { aim: 1 })] };
+    const outcome = accepted(lockForSeat(round, 1, verticalI(board, 0), NO_GAP));
+    expect(outcome.effects).toEqual([]);
+    expect(playerOf(outcome.round, 1).linesTowardCharge).toBe(0);
+  });
+});
+
+describe('banking charges', () => {
+  const seed = seedStartingWith('I');
+  const charged = (): Board =>
+    stackWithGap(4, 0).map((row, index) => {
+      const cells = [...row];
+      if (index === 18) {
+        cells[5] = chargeCell('spike');
+      }
+      if (index === 19) {
+        cells[2] = chargeCell('tilt');
+      }
+      return cells;
+    });
+
+  it('banks the charges in the rows a lock clears, top to bottom', () => {
+    const board = charged();
+    const round: Round = {
+      seed,
+      players: [player(1, { board, aim: 2, bank: ['rubble'] }), player(2, { aim: 1 })],
+    };
+    const outcome = accepted(lockForSeat(round, 1, verticalI(board, 0), NO_GAP));
+    expect(playerOf(outcome.round, 1).bank).toEqual(['rubble', 'spike', 'tilt']);
+  });
+
+  it('loses the charges that do not fit in a bank of five', () => {
+    const board = charged();
+    const round: Round = {
+      seed,
+      players: [player(1, { board, aim: 2, bank: ['rubble', 'rubble', 'rubble', 'rubble'] }), player(2, { aim: 1 })],
+    };
+    const outcome = accepted(lockForSeat(round, 1, verticalI(board, 0), NO_GAP));
+    expect(playerOf(outcome.round, 1).bank).toEqual(['rubble', 'rubble', 'rubble', 'rubble', 'spike']);
+  });
+
+  it('leaves the bank alone when no row clears', () => {
+    const round = newRound(seed, [1, 2]);
+    const outcome = accepted(lockForSeat(round, 1, placementFor(round, 1), NO_GAP));
+    expect(playerOf(outcome.round, 1).bank).toEqual([]);
+  });
+});
+
+describe('landing attack charges', () => {
+  const seed = seedStartingWith('I');
+
+  it('draws gap columns below 10 and tilt directions below 2', () => {
+    const round: Round = {
+      seed,
+      players: [player(1, { aim: 2 }), player(2, { aim: 1, incoming: 2, incomingCharges: ['spike', 'tilt'] })],
+    };
+    const bounds: number[] = [];
+    accepted(
+      lockForSeat(round, 2, placementFor(round, 2), (bound) => {
+        bounds.push(bound);
+        return 0;
+      }),
+    );
+    expect(bounds).toEqual([10, 10, 10, 2]);
+  });
+
+  it('maps the draws onto the effects and applies them with applyEffects', () => {
+    const own = lockAndClear(createBoard(), {
+      name: pieceAt(seed, 0),
+      ...(dropAtSpawn(createBoard(), seed, 0) ?? { rotation: 0, row: 0, col: 0 }),
+    });
+    const round: Round = {
+      seed,
+      players: [player(1, { aim: 2 }), player(2, { aim: 1, incoming: 1, incomingCharges: ['tilt', 'spike', 'tilt'] })],
+    };
+    const draws = [4, 0, 7, 1];
+    const outcome = accepted(lockForSeat(round, 2, placementFor(round, 2), () => draws.shift() ?? 0));
+    expect(outcome.effects).toEqual([
+      { kind: 'rubbleRows', gapColumns: [4] },
+      { kind: 'tilt', direction: -1 },
+      { kind: 'spike', column: 7 },
+      { kind: 'tilt', direction: 1 },
+    ]);
+    expect(outcome.board).toEqual(applyEffects(own.board, outcome.effects).board);
+    expect(playerOf(outcome.round, 2)).toMatchObject({ incoming: 0, incomingCharges: [] });
+  });
+
+  it('places charges first, then lands rubble, then the Spike', () => {
+    const board = stackWithGap(1, 0);
+    const round: Round = {
+      seed,
+      players: [
+        player(1, { aim: 2 }),
+        player(2, { board, aim: 1, incoming: 2, incomingCharges: ['spike'], linesTowardCharge: 1 }),
+      ],
+    };
+    const draws = [0, 2, 3, 4, 6];
+    const outcome = accepted(lockForSeat(round, 2, verticalI(board, 0), () => draws.shift() ?? 0));
+    expect(outcome.effects).toEqual([
+      { kind: 'chargesPlaced', charges: [{ row: 17, col: 0, charge: EARNABLE_CHARGES[2] }] },
+      { kind: 'rubbleRows', gapColumns: [3, 4] },
+      { kind: 'spike', column: 6 },
+    ]);
+    expect(outcome.knockedOut).toBe(false);
+  });
+
+  it('knocks the player out when a Spike overflows, and applies nothing after it', () => {
+    const topped: Board = createBoard().map((row, index) => (index === 1 ? [solid, ...row.slice(1)] : row));
+    const round: Round = {
+      seed,
+      players: [player(1, { aim: 2 }), player(2, { board: topped, aim: 1, incomingCharges: ['spike', 'tilt'] })],
+    };
+    const draws = [0, 1];
+    const outcome = accepted(lockForSeat(round, 2, placementFor(round, 2), () => draws.shift() ?? 0));
+    expect(outcome.knockedOut).toBe(true);
+    expect(outcome.effects).toEqual([
+      { kind: 'spike', column: 0 },
+      { kind: 'tilt', direction: 1 },
+    ]);
+    expect(isInRound(outcome.round, 2)).toBe(false);
+    expect(outcome.board[0]?.[9]).toBeNull();
+  });
+});
+
+describe('fireCharge', () => {
+  const duel = (bank: readonly ChargeKind[], target: Partial<RoundPlayer> = {}): Round => ({
+    seed: SEED,
+    players: [player(1, { aim: 2, bank }), player(2, { aim: 1, ...target })],
+  });
+
+  it('sends a Rubble charge to the aim as one incoming row, and spends it', () => {
+    const next = fireCharge(duel(['rubble', 'spike']), 1, 'aim');
+    expect(playerOf(next, 1).bank).toEqual(['spike']);
+    expect(playerOf(next, 2)).toMatchObject({ incoming: 1, incomingCharges: [] });
+  });
+
+  it('adds a Rubble charge to rows already waiting', () => {
+    expect(playerOf(fireCharge(duel(['rubble'], { incoming: 2 }), 1, 'aim'), 2).incoming).toBe(3);
+  });
+
+  it.each(['spike', 'tilt'] as const)('queues a %s charge on the aim, behind those already waiting', (kind) => {
+    const next = fireCharge(duel([kind], { incomingCharges: ['tilt'] }), 1, 'aim');
+    expect(playerOf(next, 1).bank).toEqual([]);
+    expect(playerOf(next, 2)).toMatchObject({ incoming: 0, incomingCharges: ['tilt', kind] });
+  });
+
+  it('keeps fired charges in the order they were fired', () => {
+    const first = fireCharge(duel(['spike', 'tilt']), 1, 'aim');
+    expect(playerOf(fireCharge(first, 1, 'aim'), 2).incomingCharges).toEqual(['spike', 'tilt']);
+  });
+
+  it('loses a Spike or Tilt past the cap of waiting charges, but the charge still leaves the bank', () => {
+    const full = Array.from({ length: MAX_INCOMING_CHARGES }, () => 'spike' as const);
+    const next = fireCharge(duel(['tilt'], { incomingCharges: full }), 1, 'aim');
+    expect(playerOf(next, 2).incomingCharges).toEqual(full);
+    expect(playerOf(next, 1).bank).toEqual([]);
+  });
+
+  it('does not touch anyone else or the boards, and does not change the round it was given', () => {
+    const round = newRound(SEED, [1, 2, 3]);
+    const armed: Round = {
+      ...round,
+      players: round.players.map((p) => (p.seat === 1 ? { ...p, bank: ['rubble'] } : p)),
+    };
+    const next = fireCharge(armed, 1, 'aim');
+    expect(playerOf(next, 3)).toBe(playerOf(armed, 3));
+    expect(playerOf(next, 2).board).toBe(playerOf(armed, 2).board);
+    expect(playerOf(armed, 1).bank).toEqual(['rubble']);
+  });
+
+  it.each(['rubble', 'spike', 'tilt'] as const)('keeps an attack charge in the bank when fired on yourself', (kind) => {
+    const round = duel([kind]);
+    expect(fireCharge(round, 1, 'self')).toBe(round);
+  });
+
+  it('changes nothing for an empty bank, a charge with nothing to hit, or a seat that is out', () => {
+    const empty = duel([]);
+    expect(fireCharge(empty, 1, 'aim')).toBe(empty);
+    const noAim: Round = { seed: SEED, players: [player(1, { aim: null, bank: ['rubble'] })] };
+    expect(fireCharge(noAim, 1, 'aim')).toBe(noAim);
+    const armed = duel(['rubble']);
+    expect(fireCharge(armed, 5, 'aim')).toBe(armed);
+    expect(fireCharge(removeFromRound(armed, 2), 2, 'aim')).toEqual(removeFromRound(armed, 2));
+  });
+
+  it('does not change the target board; the charge lands at their next lock, not before', () => {
+    const seed = seedStartingWith('I');
+    const round: Round = {
+      seed,
+      players: [player(1, { aim: 2, bank: ['spike'] }), player(2, { aim: 1 })],
+    };
+    const fired = fireCharge(round, 1, 'aim');
+    expect(playerOf(fired, 2).board).toBe(playerOf(round, 2).board);
+    // The firer locking does not land it either.
+    const firerLock = accepted(lockForSeat(fired, 1, placementFor(fired, 1), NO_GAP));
+    expect(playerOf(firerLock.round, 2)).toMatchObject({ incomingCharges: ['spike'], board: createBoard() });
+    // The target's own lock lands it.
+    const landed = accepted(lockForSeat(firerLock.round, 2, placementFor(firerLock.round, 2), drawing([3])));
+    expect(landed.effects).toEqual([{ kind: 'spike', column: 3 }]);
+    expect(playerOf(landed.round, 2).incomingCharges).toEqual([]);
+  });
+});
+
+describe('cycleBankInRound', () => {
+  const armed = (bank: readonly ChargeKind[]): Round => ({ seed: SEED, players: [player(1, { bank })] });
+
+  it('moves the front charge to the back', () => {
+    expect(playerOf(cycleBankInRound(armed(['rubble', 'spike', 'tilt']), 1), 1).bank).toEqual([
+      'spike',
+      'tilt',
+      'rubble',
+    ]);
+  });
+
+  it('returns the same round for an empty bank, a bank of one, or a seat that is out', () => {
+    for (const round of [armed([]), armed(['tilt'])]) {
+      expect(cycleBankInRound(round, 1)).toBe(round);
+    }
+    const round = armed(['rubble', 'spike']);
+    expect(cycleBankInRound(round, 3)).toBe(round);
   });
 });
 

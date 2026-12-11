@@ -3,7 +3,9 @@ import {
   aimButtonLabel,
   countdownLabel,
   GO_TEXT,
+  bankText,
   incomingText,
+  wrongWayText,
   miniBoardLabel,
   ROUND_ENDED_HEADING,
   roundOverHeading,
@@ -62,5 +64,30 @@ describe('incomingText', () => {
     expect(incomingText(0)).toBe('No rubble incoming');
     expect(incomingText(1)).toBe('1 row of rubble incoming');
     expect(incomingText(3)).toBe('3 rows of rubble incoming');
+  });
+});
+
+describe('incomingText with charges', () => {
+  it('names waiting Spikes and Tilts after the rows', () => {
+    expect(incomingText(0, ['spike'])).toBe('1 Spike incoming');
+    expect(incomingText(2, ['spike', 'tilt', 'spike'])).toBe('2 rows of rubble, 2 Spikes, 1 Tilt incoming');
+    expect(incomingText(0, [])).toBe('No rubble incoming');
+  });
+});
+
+describe('bankText', () => {
+  it('names the charges front first and counts the empty slots', () => {
+    expect(bankText([])).toBe('Bank: empty.');
+    expect(bankText(['spike', 'rubble'])).toBe('Bank: Spike, Rubble. 3 empty.');
+    expect(bankText(['spike', 'rubble', 'tilt', 'tilt', 'rubble'])).toBe(
+      'Bank: Spike, Rubble, Tilt, Tilt, Rubble. Full.',
+    );
+  });
+});
+
+describe('wrongWayText', () => {
+  it('says attack charges need an opponent, and others need yourself', () => {
+    expect(wrongWayText('spike')).toBe('Rubble, Spike and Tilt only work on an opponent.');
+    expect(wrongWayText('shield')).toBe('Shield only works on yourself.');
   });
 });

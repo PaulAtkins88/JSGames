@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rubble Rumble line-clear attacks: clearing 2, 3 or 4 lines sends 1, 2 or 3 rows of rubble to the player you
   aim at, after cancelling your own incoming rubble first. Aim with Tab, the keys 1 to 6 or a tap on their board,
   and watch the incoming meter beside your board.
+- Rubble Rumble charges: every 2 lines you clear puts a charge on a block in your stack, and clearing
+  its row puts it in your bank of 5. E fires the front charge at your aim, Q fires it on yourself and R
+  moves it to the back (three buttons on a phone). The first three are attacks: Rubble adds a rubble
+  row, Spike stacks a 3-high rubble column and Tilt shifts the whole stack one column. They land after
+  the target's next lock.
 - Catalogue links to Pro Court Squash 3D, Neon Doom Pit and Paperclips, which open in a new tab.
 - Tag filters (Arcade, Puzzle, 3D, Multiplayer, Idle) on the catalogue.
 - Snake: WASD keys, swipe controls on phones and turning corner sprites.
