@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { encodeBoard } from '../../../../rubble-rumble/src/protocol/boardRows';
 import {
   COUNTDOWN_MS,
+  MAX_MESSAGE_LENGTH,
   PROTOCOL_VERSION,
   type ClientMessage,
   type Seat,
@@ -16,35 +17,42 @@ import {
   roundChanges,
   type Broadcast,
   type ConnectionOutcome,
+  type ServerContext,
   type SocketState,
 } from './connection';
 import { createRoom, roomStateMessage, type Room } from './room';
 import { newRound, type Round, type RoundPlayer } from './round';
 import { dropAtSpawn } from '../../test/spawnDrops';
+import {
+  CODE,
+  START,
+  contextAt,
+  createText as create,
+  joinText as join,
+  roomAfter,
+  seatedIn,
+  send,
+  welcomeToken,
+} from '../../test/roomSupport';
 
-const CODE = 'ABCD';
 const SEED = 4242;
 const drawUint32 = (): number => SEED;
 const creating: SocketState = { kind: 'creating' };
 const joining: SocketState = { kind: 'joining' };
+const left: SocketState = { kind: 'left' };
 
-const create = (playerName = 'Host', protocolVersion = PROTOCOL_VERSION): string =>
-  JSON.stringify({ type: 'createRoom', protocolVersion, playerName });
-const join = (playerName: string, roomCode = CODE, protocolVersion = PROTOCOL_VERSION): string =>
-  JSON.stringify({ type: 'joinRoom', protocolVersion, playerName, roomCode });
-
-const roomAfter = (outcome: Pick<ConnectionOutcome, 'room'>): Room => {
-  if (outcome.room === null) {
-    throw new Error('expected a room');
-  }
-  return outcome.room;
+/** Every message in these tests comes a second after the one before, so no lock is ever too soon. */
+let clock = START;
+const context = (draw: () => number = drawUint32): ServerContext => {
+  clock += 1000;
+  return contextAt(clock, draw);
 };
 
 /** A room with `count` players, built through the same messages a page sends. */
 const roomWith = (count: number): Room => {
-  let room = roomAfter(handleMessage(null, CODE, creating, create('P1'), drawUint32));
+  let room = roomAfter(handleMessage(null, CODE, creating, create('P1'), context()));
   for (let n = 2; n <= count; n += 1) {
-    room = roomAfter(handleMessage(room, CODE, joining, join(`P${n}`), drawUint32));
+    room = roomAfter(handleMessage(room, CODE, joining, join(`P${n}`), context()));
   }
   return room;
 };
@@ -53,19 +61,22 @@ const error = (code: string) => [{ type: 'error', code }];
 
 describe('handleMessage', () => {
   it('creates the room with the creator in seat 1 and tells everyone', () => {
-    expect(handleMessage(null, CODE, creating, create('Paul'), drawUint32)).toEqual({
-      room: createRoom(CODE, 'Paul'),
-      socket: { kind: 'seated', seat: 1 },
-      replies: [{ type: 'welcome', roomCode: CODE, seat: 1 }],
-      broadcasts: [{ message: roomStateMessage(createRoom(CODE, 'Paul')), to: { kind: 'everyone' } }],
+    const outcome = handleMessage(null, CODE, creating, create('Paul'), context());
+    const token = welcomeToken(outcome);
+    expect(outcome).toEqual({
+      room: createRoom(CODE, 'Paul', token),
+      socket: { kind: 'seated', seat: 1, token },
+      replies: [{ type: 'welcome', roomCode: CODE, seat: 1, reconnectToken: token }],
+      broadcasts: [{ message: roomStateMessage(createRoom(CODE, 'Paul', token)), to: { kind: 'everyone' } }],
       close: false,
     });
   });
 
   it('seats a joining player in the next seat', () => {
-    const outcome = handleMessage(roomWith(1), CODE, joining, join('Sam'), drawUint32);
-    expect(outcome.socket).toEqual({ kind: 'seated', seat: 2 });
-    expect(outcome.replies).toEqual([{ type: 'welcome', roomCode: CODE, seat: 2 }]);
+    const outcome = handleMessage(roomWith(1), CODE, joining, join('Sam'), context());
+    const token = welcomeToken(outcome);
+    expect(outcome.socket).toEqual({ kind: 'seated', seat: 2, token });
+    expect(outcome.replies).toEqual([{ type: 'welcome', roomCode: CODE, seat: 2, reconnectToken: token }]);
     expect(outcome.room?.players.map((player) => player.name)).toEqual(['P1', 'Sam']);
     expect(outcome.broadcasts).toEqual([{ message: roomStateMessage(roomAfter(outcome)), to: { kind: 'everyone' } }]);
   });
@@ -73,9 +84,9 @@ describe('handleMessage', () => {
   it('refuses a seventh player with roomFull and closes their socket', () => {
     const full = roomWith(6);
     expect(full.players).toHaveLength(6);
-    expect(handleMessage(full, CODE, joining, join('P7'), drawUint32)).toEqual({
+    expect(handleMessage(full, CODE, joining, join('P7'), context())).toEqual({
       room: full,
-      socket: joining,
+      socket: left,
       replies: error('roomFull'),
       broadcasts: [],
       close: true,
@@ -84,32 +95,38 @@ describe('handleMessage', () => {
 
   it('gives roomNotFound for a code that is not this room', () => {
     const room = roomWith(1);
-    const outcome = handleMessage(room, CODE, joining, join('Sam', 'WXYZ'), drawUint32);
+    const outcome = handleMessage(room, CODE, joining, join('Sam', 'WXYZ'), context());
     expect(outcome.replies).toEqual(error('roomNotFound'));
     expect(outcome.room).toBe(room);
     expect(outcome.close).toBe(true);
   });
 
   it('gives roomNotFound when there is no room', () => {
-    const outcome = handleMessage(null, CODE, joining, join('Sam'), drawUint32);
+    const outcome = handleMessage(null, CODE, joining, join('Sam'), context());
     expect(outcome.replies).toEqual(error('roomNotFound'));
     expect(outcome.room).toBeNull();
     expect(outcome.close).toBe(true);
   });
 
   it('gives invalidMessage for a message it does not know, and closes an unseated socket', () => {
-    const outcome = handleMessage(null, CODE, creating, JSON.stringify({ type: 'dance' }), drawUint32);
+    const outcome = handleMessage(null, CODE, creating, JSON.stringify({ type: 'dance' }), context());
     expect(outcome.replies).toEqual(error('invalidMessage'));
     expect(outcome.close).toBe(true);
   });
 
-  it('gives invalidMessage for a binary frame', () => {
-    expect(handleMessage(null, CODE, creating, null, drawUint32).replies).toEqual(error('invalidMessage'));
+  it('gives invalidMessage for a binary frame or one over the size limit, and closes even a seated socket', () => {
+    expect(handleMessage(null, CODE, creating, null, context()).replies).toEqual(error('invalidMessage'));
+    const room = roomWith(2);
+    const outcome = handleMessage(room, CODE, seatedIn(room, 2), 'x'.repeat(MAX_MESSAGE_LENGTH + 1), context());
+    expect(outcome).toMatchObject({ socket: left, replies: error('invalidMessage'), close: true });
+    // The player is dropped, not gone: their seat waits for them.
+    expect(roomStateMessage(roomAfter(outcome)).players[1]).toMatchObject({ seat: 2, connected: false });
+    expect(handleMessage(room, CODE, seatedIn(room, 1), null, context()).close).toBe(true);
   });
 
   it('gives protocolMismatch for an old version', () => {
-    const outcome = handleMessage(null, CODE, creating, create('Paul', 0), drawUint32);
-    expect(handleMessage(null, CODE, creating, create('Paul', 1), drawUint32).replies).toEqual(
+    const outcome = handleMessage(null, CODE, creating, create('Paul', 0), context());
+    expect(handleMessage(null, CODE, creating, create('Paul', 1), context()).replies).toEqual(
       error('protocolMismatch'),
     );
     expect(outcome.replies).toEqual(error('protocolMismatch'));
@@ -118,15 +135,15 @@ describe('handleMessage', () => {
 
   it('gives invalidMessage for a message that does not fit the socket', () => {
     const room = roomWith(1);
-    expect(handleMessage(room, CODE, creating, join('Sam'), drawUint32).replies).toEqual(error('invalidMessage'));
-    expect(handleMessage(room, CODE, joining, create('Sam'), drawUint32).replies).toEqual(error('invalidMessage'));
-    expect(handleMessage(room, CODE, creating, create('Sam'), drawUint32).replies).toEqual(error('invalidMessage'));
+    expect(handleMessage(room, CODE, creating, join('Sam'), context()).replies).toEqual(error('invalidMessage'));
+    expect(handleMessage(room, CODE, joining, create('Sam'), context()).replies).toEqual(error('invalidMessage'));
+    expect(handleMessage(room, CODE, creating, create('Sam'), context()).replies).toEqual(error('invalidMessage'));
   });
 
   it('keeps a seated socket open after a bad message', () => {
     const room = roomWith(2);
-    const seated: SocketState = { kind: 'seated', seat: 2 };
-    expect(handleMessage(room, CODE, seated, join('Again'), drawUint32)).toEqual({
+    const seated = seatedIn(room, 2);
+    expect(handleMessage(room, CODE, seated, join('Again'), context())).toEqual({
       room,
       socket: seated,
       replies: error('invalidMessage'),
@@ -137,47 +154,55 @@ describe('handleMessage', () => {
 });
 
 describe('handleDisconnect', () => {
-  it('hands the host on when the host leaves', () => {
-    const change = handleDisconnect(roomWith(3), { kind: 'seated', seat: 1 });
+  it('keeps the seat, marks the player disconnected and hands the host on', () => {
+    const room = roomWith(3);
+    const change = handleDisconnect(room, seatedIn(room, 1), clock);
     expect(change.broadcasts).toEqual([{ message: roomStateMessage(roomAfter(change)), to: { kind: 'everyone' } }]);
     expect(change.room?.hostSeat).toBe(2);
-    expect(change.room?.players.map((player) => player.seat)).toEqual([2, 3]);
+    expect(roomStateMessage(roomAfter(change)).players.map((player) => [player.seat, player.connected])).toEqual([
+      [1, false],
+      [2, true],
+      [3, true],
+    ]);
   });
 
-  it('empties the room when the last player leaves', () => {
-    expect(handleDisconnect(roomWith(1), { kind: 'seated', seat: 1 })).toEqual({
-      room: null,
+  it('keeps the room when the last player drops', () => {
+    const room = roomWith(1);
+    expect(handleDisconnect(room, seatedIn(room, 1), clock).room?.players).toHaveLength(1);
+  });
+
+  it('changes nothing for a socket that no longer holds its seat', () => {
+    const room = roomWith(2);
+    expect(handleDisconnect(room, { kind: 'seated', seat: 4, token: 'x' }, clock)).toEqual({ room, broadcasts: [] });
+    expect(handleDisconnect(room, { kind: 'seated', seat: 2, token: 'old' }, clock)).toEqual({
+      room,
       broadcasts: [],
     });
   });
 
-  it('broadcasts nothing for a seat that is not taken', () => {
+  it('changes nothing for a socket that never took a seat, or has left', () => {
     const room = roomWith(2);
-    expect(handleDisconnect(room, { kind: 'seated', seat: 4 })).toEqual({ room, broadcasts: [] });
-  });
-
-  it('changes nothing for a socket that never took a seat', () => {
-    const room = roomWith(2);
-    expect(handleDisconnect(room, joining)).toEqual({ room, broadcasts: [] });
+    expect(handleDisconnect(room, joining, clock)).toEqual({ room, broadcasts: [] });
+    expect(handleDisconnect(room, left, clock)).toEqual({ room, broadcasts: [] });
   });
 });
 
-const seatedAt = (seat: Seat): SocketState => ({ kind: 'seated', seat });
-const send = (message: ClientMessage): string => JSON.stringify(message);
 const all = (message: ServerMessage): Broadcast => ({ message, to: { kind: 'everyone' } });
 const only = (seat: Seat, message: ServerMessage): Broadcast => ({ message, to: { kind: 'only', seat } });
 
 /** Runs one message from a seated socket. */
-const act = (room: Room, seat: Seat, message: ClientMessage): ConnectionOutcome =>
-  handleMessage(room, CODE, seatedAt(seat), send(message), drawUint32);
+const act = (room: Room, seat: Seat, message: ClientMessage, draw: () => number = drawUint32): ConnectionOutcome =>
+  handleMessage(room, CODE, seatedIn(room, seat), send(message), context(draw));
 
-/** A room of `count` players, all ready, with the host's round started through the messages. */
+/** A room of `count` players, all ready, with the host's round started through the messages and its countdown over. */
 const playingRoom = (count: number): Room => {
   let room = roomWith(count);
   for (let seat = 1; seat <= count; seat += 1) {
     room = roomAfter(act(room, seat as Seat, { type: 'setReady', ready: true }));
   }
-  return roomAfter(act(room, 1, { type: 'startRound' }));
+  const started = roomAfter(act(room, 1, { type: 'startRound' }));
+  clock += COUNTDOWN_MS;
+  return started;
 };
 
 /** The hard-drop at spawn that a well-behaved client would send next for `seat`. */
@@ -218,7 +243,7 @@ describe('startRound', () => {
     const room = readyRoom(2);
     expect(act(room, 2, { type: 'startRound' })).toEqual({
       room,
-      socket: seatedAt(2),
+      socket: seatedIn(room, 2),
       replies: error('notHost'),
       broadcasts: [],
       close: false,
@@ -277,7 +302,7 @@ describe('lock', () => {
     const outcome = act(room, 1, { ...lock, pieceIndex: 3 });
     expect(outcome).toEqual({
       room,
-      socket: seatedAt(1),
+      socket: seatedIn(room, 1),
       replies: [{ type: 'lockRejected', pieceIndex: 0, reason: 'wrongPiece', board: encodeBoard(createBoard()) }],
       broadcasts: [],
       close: false,
@@ -305,7 +330,7 @@ describe('lock', () => {
     const room = roomWith(2);
     expect(act(room, 1, { type: 'lock', pieceIndex: 0, rotation: 0, row: 0, col: 0 })).toEqual({
       room,
-      socket: seatedAt(1),
+      socket: seatedIn(room, 1),
       replies: [],
       broadcasts: [],
       close: false,
@@ -408,7 +433,11 @@ describe('line-clear attacks', () => {
     );
     return {
       ...room,
-      round: { seed, players: (room.round?.players ?? []).map((p) => (p.seat === 1 ? { ...p, board } : p)) },
+      round: room.round && {
+        ...room.round,
+        seed,
+        players: room.round.players.map((p) => (p.seat === 1 ? { ...p, board } : p)),
+      },
     };
   };
 
@@ -433,9 +462,9 @@ describe('line-clear attacks', () => {
   it('lockAccepted carries the rubble that lands, with gap columns from the random source', () => {
     const base = playingRoom(2);
     const players = (base.round?.players ?? []).map((p) => (p.seat === 2 ? { ...p, incoming: 2 } : p));
-    const room: Room = { ...base, round: { seed: SEED, players } };
+    const room: Room = { ...base, round: base.round && { ...base.round, players } };
     const draws = [14, 25];
-    const outcome = handleMessage(room, CODE, seatedAt(2), send(nextLock(room, 2)), () => draws.shift() ?? 0);
+    const outcome = act(room, 2, nextLock(room, 2), () => draws.shift() ?? 0);
     expect(outcome.replies).toEqual([
       { type: 'lockAccepted', pieceIndex: 0, linesCleared: 0, effects: [{ kind: 'rubbleRows', gapColumns: [4, 5] }] },
     ]);
@@ -444,26 +473,45 @@ describe('line-clear attacks', () => {
   });
 });
 
-describe('createRoom and joinRoom from a seated socket', () => {
+describe('createRoom, joinRoom and rejoinRoom from a seated socket', () => {
   it('stay invalidMessage without closing', () => {
     const room = playingRoom(2);
     expect(act(room, 1, { type: 'createRoom', protocolVersion: PROTOCOL_VERSION, playerName: 'X' })).toMatchObject({
       replies: error('invalidMessage'),
       close: false,
     });
+    const rejoin: ClientMessage = {
+      type: 'rejoinRoom',
+      protocolVersion: PROTOCOL_VERSION,
+      roomCode: CODE,
+      reconnectToken: 'x'.repeat(22),
+    };
+    expect(act(room, 1, rejoin)).toMatchObject({ replies: error('invalidMessage'), close: false });
   });
 });
 
-describe('handleDisconnect mid-round', () => {
+describe('leave', () => {
+  it('frees the seat at once, closes the socket and hands the host on', () => {
+    const outcome = act(roomWith(3), 1, { type: 'leave' });
+    expect(outcome).toMatchObject({ socket: left, replies: [], close: true });
+    expect(outcome.broadcasts).toEqual([all(roomStateMessage(roomAfter(outcome)))]);
+    expect(roomAfter(outcome).hostSeat).toBe(2);
+    expect(roomAfter(outcome).players.map((player) => player.seat)).toEqual([2, 3]);
+  });
+
+  it('empties the room when the last player leaves', () => {
+    expect(act(roomWith(1), 1, { type: 'leave' })).toMatchObject({ room: null, broadcasts: [], close: true });
+  });
+
   it('hands the win to the last player: roundOver, then roomState', () => {
-    const change = handleDisconnect(playingRoom(2), seatedAt(2));
+    const change = act(playingRoom(2), 2, { type: 'leave' });
     const room = roomAfter(change);
     expect(change.broadcasts).toEqual([all({ type: 'roundOver', winner: 1 }), all(roomStateMessage(room))]);
     expect(room.players).toEqual([expect.objectContaining({ seat: 1, tally: 1 })]);
   });
 
   it('sends the new aim of whoever aimed at the leaver, then roomState, when the round goes on', () => {
-    const change = handleDisconnect(playingRoom(3), seatedAt(3));
+    const change = act(playingRoom(3), 3, { type: 'leave' });
     expect(change.broadcasts).toEqual([
       only(2, { type: 'aimChanged', seat: 1 }),
       all(roomStateMessage(roomAfter(change))),
@@ -472,7 +520,7 @@ describe('handleDisconnect mid-round', () => {
 
   it('moves the aim of a player who aimed at the one who left', () => {
     // Seat 2 aims at 3 and seat 1 at 2: when 2 leaves, seat 1 moves on to 3.
-    const change = handleDisconnect(playingRoom(3), seatedAt(2));
+    const change = act(playingRoom(3), 2, { type: 'leave' });
     expect(change.broadcasts).toEqual([
       only(1, { type: 'aimChanged', seat: 3 }),
       all(roomStateMessage(roomAfter(change))),
@@ -595,14 +643,14 @@ describe('charges', () => {
   });
 
   it('refuses a fireCharge from a socket that has no seat yet', () => {
-    const outcome = handleMessage(roomWith(2), CODE, joining, send({ type: 'fireCharge', at: 'aim' }), drawUint32);
+    const outcome = handleMessage(roomWith(2), CODE, joining, send({ type: 'fireCharge', at: 'aim' }), context());
     expect(outcome.replies).toEqual(error('invalidMessage'));
   });
 
   it('lands Spike and Tilt at the target lock, as effects in lockAccepted, and clears incoming', () => {
     const room = withPlayer(playingRoom(2), 2, { incoming: 1, incomingCharges: ['tilt', 'spike'] });
     const draws = [4, 0, 6];
-    const outcome = handleMessage(room, CODE, seatedAt(2), send(nextLock(room, 2)), () => draws.shift() ?? 0);
+    const outcome = act(room, 2, nextLock(room, 2), () => draws.shift() ?? 0);
     expect(outcome.replies).toEqual([
       {
         type: 'lockAccepted',
@@ -622,7 +670,7 @@ describe('charges', () => {
   it('draws with the modulus of the bound', () => {
     const room = withPlayer(playingRoom(2), 2, { incomingCharges: ['spike', 'tilt'] });
     const draws = [27, 7];
-    const outcome = handleMessage(room, CODE, seatedAt(2), send(nextLock(room, 2)), () => draws.shift() ?? 0);
+    const outcome = act(room, 2, nextLock(room, 2), () => draws.shift() ?? 0);
     expect(outcome.replies).toMatchObject([
       {
         effects: [
@@ -636,7 +684,7 @@ describe('charges', () => {
 
 describe('roundChanges', () => {
   const round = (...players: Partial<RoundPlayer>[]): Round => {
-    const base = newRound(SEED, [1, 2]);
+    const base = newRound(SEED, [1, 2], START);
     return { ...base, players: base.players.map((p, index) => ({ ...p, ...players[index] })) };
   };
 

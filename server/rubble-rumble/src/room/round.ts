@@ -3,7 +3,13 @@ import { nextAim } from '../../../../rubble-rumble/src/rules/aim';
 import { pieceAt } from '../../../../rubble-rumble/src/rules/bag';
 import { applyEffects } from '../../../../rubble-rumble/src/rules/effects';
 import type { AttackCharge, LandingCharge } from '../../../../rubble-rumble/src/rules/charges';
-import { createBoard, BOARD_WIDTH, type Board, type ChargeKind } from '../../../../rubble-rumble/src/rules/cells';
+import {
+  createBoard,
+  BOARD_HEIGHT,
+  BOARD_WIDTH,
+  type Board,
+  type ChargeKind,
+} from '../../../../rubble-rumble/src/rules/cells';
 import {
   FIRED_AT,
   MAX_INCOMING_CHARGES,
@@ -18,7 +24,20 @@ import { applyEcho, leechBanks } from '../../../../rubble-rumble/src/rules/tacti
 import { lockAndClear } from '../../../../rubble-rumble/src/rules/lock';
 import { checkPlacement, type Placement } from '../../../../rubble-rumble/src/rules/placement';
 import { addIncoming, attackRows, cancelIncoming } from '../../../../rubble-rumble/src/rules/rubble';
-import { spawnPiece } from '../../../../src/shared/blocks/piece';
+import { dropIntervalMs } from '../../../../rubble-rumble/src/playerRound';
+import { landingPiece, spawnPiece } from '../../../../src/shared/blocks/piece';
+import type { Rotation } from '../../../../src/shared/blocks/tetrominoes';
+
+/**
+ * The least time between a piece spawning on the server and its lock: quicker than any player's
+ * hard drop once the reply has crossed the network and back.
+ */
+export const MIN_PIECE_MS = 120;
+/**
+ * Time on top of a whole fall under gravity before the server locks a piece itself: room for the
+ * network and for the page's lock delay.
+ */
+export const LOCK_GRACE_MS = 3000;
 
 /** One player still in a round: the server's own copy of their board and which piece they lock next. */
 export interface RoundPlayer {
@@ -40,6 +59,13 @@ export interface RoundPlayer {
   readonly linesTowardCharge: number;
   /** An Echo is ready: the player's next line-clear attack is doubled. */
   readonly echo: boolean;
+  /**
+   * Every line cleared this round by the player's own locks, as the page counts them for gravity
+   * (`lockAndClear` on each accepted lock), so the lock deadline is never stricter than the page.
+   */
+  readonly linesCleared: number;
+  /** When the piece at `nextPieceIndex` spawned on the server, in epoch milliseconds. */
+  readonly spawnedAt: number;
 }
 
 /**
@@ -48,6 +74,8 @@ export interface RoundPlayer {
  */
 export interface Round {
   readonly seed: number;
+  /** When the countdown ends and piece 0 spawns, in epoch milliseconds. No lock is taken before it. */
+  readonly startsAt: number;
   readonly players: readonly RoundPlayer[];
 }
 
@@ -74,9 +102,13 @@ export type RoundLockOutcome =
       readonly knockedOut: boolean;
     };
 
-/** A round with every given seat on an empty board, about to lock piece 0, each aiming at the seat after their own. */
-export const newRound = (seed: number, seats: readonly Seat[]): Round => ({
+/**
+ * A round with every given seat on an empty board, about to lock piece 0, each aiming at the seat
+ * after their own. Piece 0 spawns for everyone at `startsAt`, when the countdown ends.
+ */
+export const newRound = (seed: number, seats: readonly Seat[], startsAt: number): Round => ({
   seed,
+  startsAt,
   players: seats.map((seat) => ({
     seat,
     board: createBoard(),
@@ -87,8 +119,30 @@ export const newRound = (seed: number, seats: readonly Seat[]): Round => ({
     bank: [],
     linesTowardCharge: 0,
     echo: false,
+    linesCleared: 0,
+    spawnedAt: startsAt,
   })),
 });
+
+/**
+ * When the server locks the player's piece itself: a whole fall from above the board at the page's
+ * gravity for their lines, plus `LOCK_GRACE_MS`.
+ */
+export const lockDeadline = (player: RoundPlayer): number =>
+  player.spawnedAt + (BOARD_HEIGHT + 2) * dropIntervalMs(player.linesCleared) + LOCK_GRACE_MS;
+
+/**
+ * The player's piece spawns again at the top, as the page does when it rejoins: its time floor and
+ * lock deadline start again from `now` (or from the end of the countdown, if that is later). The
+ * same round comes back for a seat that is not in it.
+ */
+export function respawn(round: Round, seat: Seat, now: number): Round {
+  const spawnedAt = Math.max(now, round.startsAt);
+  return {
+    ...round,
+    players: round.players.map((player) => (player.seat === seat ? { ...player, spawnedAt } : player)),
+  };
+}
 
 export const isInRound = (round: Round, seat: Seat): boolean => round.players.some((player) => player.seat === seat);
 
@@ -148,18 +202,61 @@ function landingEffects(
 }
 
 /**
- * Checks one lock from `seat` with the shared placement rules and, when it passes, locks it. Then,
- * in order: the cleared rows' charges go to the bank; a ready Echo doubles the line-clear attack,
- * which then cancels the locker's own incoming rows and sends the rest to their aim; charges earned
- * go on the stack; the locker's remaining incoming lands (`landingEffects`). Every random choice
- * comes from `drawBelow` (a whole number from 0 up to, but not including, its argument). A player whose next piece has no room to spawn, or whose
- * board overflows, is knocked out and leaves `round.players`.
+ * One lock from `seat` at `now`: refused as `tooSoon` during the countdown or within `MIN_PIECE_MS`
+ * of the piece spawning, and otherwise as `placeForSeat`.
  */
 export function lockForSeat(
   round: Round,
   seat: Seat,
   placement: Placement,
   drawBelow: (bound: number) => number,
+  now: number,
+): RoundLockOutcome {
+  const player = round.players.find((candidate) => candidate.seat === seat);
+  if (player === undefined) {
+    return { type: 'notInRound' };
+  }
+  if (now < round.startsAt || now < player.spawnedAt + MIN_PIECE_MS) {
+    return { type: 'rejected', reason: 'tooSoon', pieceIndex: player.nextPieceIndex, board: player.board };
+  }
+  return placeForSeat(round, seat, placement, drawBelow, now);
+}
+
+/** A placement the server made itself, so its rotation is known to be a real one. */
+export interface ForcedPlacement extends Placement {
+  readonly rotation: Rotation;
+}
+
+/**
+ * The placement the server locks when a player's deadline passes: their piece hard-dropped from
+ * where it spawns. Null for a seat not in the round, or a piece with no room to spawn (which a
+ * player still in the round never has).
+ */
+export function forcedPlacement(round: Round, seat: Seat): ForcedPlacement | null {
+  const player = round.players.find((candidate) => candidate.seat === seat);
+  const spawned = player && spawnPiece(player.board, pieceAt(round.seed, player.nextPieceIndex));
+  if (!player || !spawned) {
+    return null;
+  }
+  const { rotation, row, col } = landingPiece(player.board, spawned);
+  return { pieceIndex: player.nextPieceIndex, rotation, row, col };
+}
+
+/**
+ * Checks one lock from `seat` with the shared placement rules and, when it passes, locks it. Then,
+ * in order: the cleared rows' charges go to the bank; a ready Echo doubles the line-clear attack,
+ * which then cancels the locker's own incoming rows and sends the rest to their aim; charges earned
+ * go on the stack; the locker's remaining incoming lands (`landingEffects`). Every random choice
+ * comes from `drawBelow` (a whole number from 0 up to, but not including, its argument). The next
+ * piece spawns at `now`. A player whose next piece has no room to spawn, or whose board overflows,
+ * is knocked out and leaves `round.players`.
+ */
+export function placeForSeat(
+  round: Round,
+  seat: Seat,
+  placement: Placement,
+  drawBelow: (bound: number) => number,
+  now: number,
 ): RoundLockOutcome {
   const player = round.players.find((candidate) => candidate.seat === seat);
   if (player === undefined) {
@@ -189,6 +286,8 @@ export function lockForSeat(
     bank: addToBank(player.bank, locked.banked),
     linesTowardCharge: earned.towardNext,
     echo: echoed.ready,
+    linesCleared: player.linesCleared + locked.linesCleared,
+    spawnedAt: now,
   };
   const knockedOut = overflowed || spawnPiece(board, pieceAt(round.seed, nextPieceIndex + 1)) === null;
   const players = round.players.map((candidate) => {

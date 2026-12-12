@@ -94,6 +94,20 @@ _Avoid_: match, game
 come back in time after a disconnect.
 _Avoid_: dead, lost, topped out
 
+**Reconnect**: taking a seat back after the connection drops, with the **reconnect token** the room
+server gave in `welcome` (`rejoinRoom`). The page does it by itself, and again after a reload, since
+the token is kept per browser tab.
+_Avoid_: resume, rejoin as a noun
+
+**Grace**: how long a dropped player's seat waits for them. In a round they have 30 seconds before
+they are **knocked out**; either way the seat is freed 2 minutes after the drop. Leaving on purpose
+frees it at once.
+_Avoid_: timeout, reconnect window
+
+**Watching**: seeing every board in a round without playing it: a player who joined mid-round, or
+who was knocked out, until the next round.
+_Avoid_: spectating, late join as a state
+
 **Tally**: the count of round wins for each player in a room.
 _Avoid_: score, leaderboard, win list
 

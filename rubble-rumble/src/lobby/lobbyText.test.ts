@@ -6,6 +6,8 @@ import {
   checkCode,
   checkName,
   errorText,
+  forgetsSeat,
+  lostText,
   joinLink,
   playerLabel,
   roomCodeFromSearch,
@@ -18,6 +20,33 @@ describe('errorText', () => {
     for (const code of ERROR_CODES) {
       expect(errorText(code).length).toBeGreaterThan(10);
     }
+  });
+});
+
+describe('errorText for a seat that cannot be taken back', () => {
+  it('says the seat is gone rather than blaming the code', () => {
+    expect(errorText('roomNotFound', true)).toContain('expired');
+    expect(errorText('roomNotFound')).toBe('No room has that code. Check it and try again.');
+    expect(errorText('roomFull', true)).toBe(errorText('roomFull'));
+  });
+
+  it('says a start needs connected players', () => {
+    expect(errorText('cannotStart')).toContain('connected');
+  });
+});
+
+describe('forgetsSeat', () => {
+  it('keeps the seat after a rate limit and drops it after any other closing error', () => {
+    expect(forgetsSeat('rateLimited')).toBe(false);
+    expect(forgetsSeat('roomNotFound')).toBe(true);
+    expect(forgetsSeat('invalidMessage')).toBe(true);
+  });
+});
+
+describe('lostText', () => {
+  it('says why the page stopped trying', () => {
+    expect(lostText('replaced')).toContain('Another tab');
+    expect(lostText('gaveUp')).toContain('Reload');
   });
 });
 
@@ -46,6 +75,7 @@ const player = (seat: Seat, name: string, fields: Partial<PlayerSummary> = {}): 
   ready: false,
   tally: 0,
   inRound: false,
+  connected: true,
   ...fields,
 });
 
@@ -67,6 +97,14 @@ describe('playerLabel', () => {
     expect(playerLabel(sam, lobby([sam]), null)).toBe('Seat 2: Sam: not ready, 3 wins');
   });
 
+  it('shows a dropped player as reconnecting, whatever the phase', () => {
+    const sam = player(2, 'Sam', { connected: false, ready: true, inRound: true });
+    expect(playerLabel(sam, lobby([sam]), 1)).toBe('Seat 2: Sam: reconnecting, 0 wins');
+    expect(playerLabel(sam, { hostSeat: 1, phase: 'playing', players: [sam] }, 1)).toBe(
+      'Seat 2: Sam: reconnecting, 0 wins',
+    );
+  });
+
   it('shows who is playing and who is watching during a round', () => {
     const playing: RoomSummary = { hostSeat: 1, phase: 'playing', players: [] };
     expect(playerLabel(player(1, 'Ann', { inRound: true }), playing, null)).toBe('Seat 1: Ann (host): playing, 0 wins');
@@ -83,6 +121,13 @@ describe('canStartRound', () => {
     expect(canStartRound(lobby([ann]))).toBe(false);
     expect(canStartRound(lobby([ann, { ...sam, ready: false }]))).toBe(false);
     expect(canStartRound({ ...lobby([ann, sam]), phase: 'playing' })).toBe(false);
+  });
+
+  it('leaves out players who are reconnecting', () => {
+    const away = player(3, 'Jo', { connected: false });
+    expect(canStartRound(lobby([ann, sam, away]))).toBe(true);
+    expect(canStartRound(lobby([ann, away]))).toBe(false);
+    expect(canStartRound(lobby([ann, { ...sam, ready: false }, away]))).toBe(false);
   });
 });
 
@@ -108,6 +153,14 @@ describe('startLine', () => {
         1,
       ),
     ).toBe('Everyone is ready.');
+  });
+
+  it('does not wait for a player who is reconnecting to get ready', () => {
+    const away = player(3, 'Jo', { connected: false });
+    expect(startLine(lobby([{ ...ann, ready: true }, { ...sam, ready: true }, away]), 1)).toBe('Everyone is ready.');
+    expect(startLine(lobby([{ ...ann, ready: true }, away]), 1)).toBe(
+      'Waiting for another player to join or reconnect.',
+    );
   });
 
   it('tells a late joiner to wait for the next round', () => {

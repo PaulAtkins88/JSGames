@@ -10,10 +10,17 @@
   "workers_dev": true,
   "preview_urls": false,
   "durable_objects": {
-    "bindings": [{ "name": "ROOMS", "class_name": "RoomObject" }],
+    "bindings": [
+      { "name": "ROOMS", "class_name": "RoomObject" },
+      // One per client IP: connection and failed-join limits (in memory only).
+      { "name": "GATES", "class_name": "IpGate" },
+    ],
   },
   // The Free plan needs SQLite-backed Durable Objects.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomObject"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["RoomObject"] },
+    { "tag": "v2", "new_sqlite_classes": ["IpGate"] },
+  ],
   "vars": {
     // Comma-separated origins the page may connect from. Anything else gets 403. Only the live
     // site here; `.dev.vars` swaps in http://localhost:5173 under `wrangler dev`.

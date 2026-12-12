@@ -187,7 +187,8 @@ and the words in bold are defined in `CONTEXT.md`.
    per player. The host starts each next round. No match state, no "first to N" setting.
 10. **Late joiners and drops:** someone who joins mid-round gets a seat and watches until the next
     round. A player who drops mid-round has 30 seconds to rejoin, with their lock deadline paused;
-    after that they are knocked out of the round but keep their seat and tally. If the host leaves
+    after that they are knocked out of the round but keep their seat and tally until 2 minutes after
+    the drop. If the host leaves
     or drops, the next seat becomes host.
 11. **Controls:** the site Tetris keys (arrows, Up rotates, Down soft drop, Space hard drop) plus
     Z to rotate the other way, Tab or 1-6 to change aim, and E, Q and R for the bank. Tab is only
@@ -350,7 +351,12 @@ export type ClientMessage =
       readonly playerName: string;
       readonly roomCode: string;
     }
-  | { readonly type: 'rejoinRoom'; readonly protocolVersion: number; readonly reconnectToken: string }
+  | {
+      readonly type: 'rejoinRoom';
+      readonly protocolVersion: number;
+      readonly roomCode: string;
+      readonly reconnectToken: string;
+    }
   | { readonly type: 'setReady'; readonly ready: boolean }
   | { readonly type: 'updateSettings'; readonly settings: RoomSettings } // host only
   | { readonly type: 'startRound' } // host only
@@ -423,7 +429,8 @@ Copy the squash game's rules [S]:
 - A 4-character code from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no 0, O, 1 or I), drawn with a
   crypto random source, redrawn on a collision. A join link is `/rubble-rumble/?room=CODE`.
 - `welcome` gives a 128-bit reconnect token. A dropped player has a grace period (30 seconds in a
-  round, 2 minutes in the lobby) to `rejoinRoom`; after that they are out of the round.
+  round, 2 minutes in the lobby) to `rejoinRoom`; after 30 seconds they are out of the round, and the
+  seat is freed after 2 minutes. Every `welcome` brings a new token.
 - Limits: message size and rate per connection, failed joins per IP (so codes cannot be guessed),
   connections per IP, an origin check that fails closed, and a protocol-level heartbeat
   (`WebSocketTransport.ts`, `FailedJoinsPerIp.ts`, `ConnectionsPerIp.ts`, `originCheck.ts`,

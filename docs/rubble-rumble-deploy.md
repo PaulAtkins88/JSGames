@@ -104,3 +104,21 @@ Then, from time to time:
 - Workers & Pages > `rubble-rumble` > **Deployments** shows each build from `main`.
 - Once a month for three months, check Workers and Durable Objects usage (ADR 0003, review on
   08/03/2027).
+
+## Per-IP limits (`IpGate`)
+
+The Worker asks one `IpGate` Durable Object per client IP (`CF-Connecting-IP`, or `local` under
+`wrangler dev`) before it opens any room route. The `v2` migration in `wrangler.jsonc` adds the
+class (`new_sqlite_classes`, which the Free plan needs); the `v1` migration stays as it is, and
+Workers Builds applies `v2` on the next deploy from `main` with no manual step.
+
+- **Connections:** a token bucket, 10 a minute refill, burst 20, for every upgrade to `/rooms/new`
+  or `/rooms/<CODE>`.
+- **Failed joins:** 20 per 10-minute window from the first failure. A join to a code with no room
+  counts one. While an IP has used them all, every join from it is refused (creating a room still works).
+  The gate keeps these counts in memory, so an IP that goes quiet long enough for the gate to be
+  evicted starts afresh sooner than the 10 minutes.
+- A refused upgrade gets a real WebSocket that sends `error rateLimited` and closes (code 1008), so
+  the page can show why.
+- State is in memory only. If Cloudflare evicts a gate, that IP simply gets a fresh budget. That
+  keeps the cost to one RPC per upgrade plus one per failed join, with no storage writes.

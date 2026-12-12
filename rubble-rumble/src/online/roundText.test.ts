@@ -28,7 +28,7 @@ describe('countdownLabel', () => {
 });
 
 describe('roundOverHeading', () => {
-  const players = [{ seat: 1, name: 'Ann', ready: false, tally: 0, inRound: false }] as const;
+  const players = [{ seat: 1, name: 'Ann', ready: false, tally: 0, inRound: false, connected: true }] as const;
 
   it('names the winner', () => {
     expect(roundOverHeading(1, 1, players)).toBe('You win the round!');
@@ -58,6 +58,15 @@ describe('aimButtonLabel', () => {
   it('names who the button aims at', () => {
     expect(aimButtonLabel('Sam', false)).toBe('Aim at Sam');
     expect(aimButtonLabel('Sam', true)).toBe('Sam is out');
+  });
+});
+
+describe('miniBoardLabel', () => {
+  it('says when a board is out or its player is reconnecting', () => {
+    expect(miniBoardLabel('Sam', false)).toBe("Sam's board");
+    expect(miniBoardLabel('Sam', true)).toBe("Sam's board, out");
+    expect(miniBoardLabel('Sam', false, true)).toBe("Sam's board, reconnecting");
+    expect(miniBoardLabel('Sam', true, true)).toBe("Sam's board, out");
   });
 });
 

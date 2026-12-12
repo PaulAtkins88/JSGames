@@ -8,6 +8,7 @@ import {
   type Seat,
 } from '../protocol/messages';
 import { normaliseRoomCode } from '../protocol/roomCode';
+import type { LostReason } from '../online/reconnect';
 
 const ERROR_TEXT: Readonly<Record<ErrorCode, string>> = {
   invalidMessage: 'The room server did not understand that. Try again.',
@@ -16,10 +17,27 @@ const ERROR_TEXT: Readonly<Record<ErrorCode, string>> = {
   roomNotFound: 'No room has that code. Check it and try again.',
   roomFull: `That room is full: ${MAX_SEATS} players is the most.`,
   notHost: 'Only the host can start a round.',
-  cannotStart: 'The round cannot start yet: it needs 2 players, all ready.',
+  cannotStart: 'The round cannot start yet: it needs 2 connected players, all ready.',
+  rateLimited: 'Too many tries from here. Wait a few minutes, then try again.',
 };
 
-export const errorText = (code: ErrorCode): string => ERROR_TEXT[code];
+/** `roomNotFound` for a player trying to take a seat back means the seat is gone, not that a code was mistyped. */
+const SEAT_GONE_TEXT =
+  'Your seat in that room has expired or the room has closed. Create or join a room to play again.';
+
+export const errorText = (code: ErrorCode, rejoining = false): string =>
+  rejoining && code === 'roomNotFound' ? SEAT_GONE_TEXT : ERROR_TEXT[code];
+
+export const RECONNECTING_TEXT = 'Reconnecting...';
+
+/** Whether to forget the saved seat after this error: not for `rateLimited`, which says nothing about the seat. */
+export const forgetsSeat = (code: ErrorCode): boolean => code !== 'rateLimited';
+
+/** What to tell a player whose connection was lost for good, other than one that never opened. */
+export const lostText = (reason: Exclude<LostReason, 'unreachable'>): string =>
+  reason === 'replaced'
+    ? 'Another tab or window took your seat in this room.'
+    : 'Could not get back into the room. Reload this page to try again.';
 
 /** The same page with only `?room=CODE`: any other query and any hash are dropped. */
 export function joinLink(pageHref: string, code: string): string {
@@ -45,6 +63,9 @@ export interface RoomSummary {
 
 /** A player's ready flag between rounds, and whether they are in the round during one. */
 function playerStatus(player: PlayerSummary, phase: RoomPhase): string {
+  if (!player.connected) {
+    return 'reconnecting';
+  }
   if (phase === 'playing') {
     return player.inRound ? 'playing' : 'watching';
   }
@@ -60,9 +81,15 @@ export function playerLabel(player: PlayerSummary, room: RoomSummary, mySeat: Se
   return `Seat ${player.seat}: ${player.name}${host}${you}: ${playerStatus(player, room.phase)}, ${wins(player.tally)}`;
 }
 
-/** The host may start a round from the lobby with at least 2 players, every one of them ready. */
-export const canStartRound = (room: RoomSummary): boolean =>
-  room.phase === 'lobby' && room.players.length >= 2 && room.players.every((player) => player.ready);
+/** A seat whose player dropped sits the round out, so only connected players count towards starting. */
+const connectedPlayers = (room: RoomSummary): readonly PlayerSummary[] =>
+  room.players.filter((player) => player.connected);
+
+/** The host may start a round from the lobby with at least 2 connected players, every connected one ready. */
+export const canStartRound = (room: RoomSummary): boolean => {
+  const connected = connectedPlayers(room);
+  return room.phase === 'lobby' && connected.length >= 2 && connected.every((player) => player.ready);
+};
 
 /** "Sam", "Sam and Jo", "Sam, Jo and Kim". */
 function listNames(names: readonly string[]): string {
@@ -79,10 +106,13 @@ export function startLine(room: RoomSummary, mySeat: Seat | null): string {
   if (room.hostSeat !== mySeat) {
     return 'Waiting for the host to start.';
   }
-  if (room.players.length < 2) {
-    return 'Waiting for another player to join.';
+  const connected = connectedPlayers(room);
+  if (connected.length < 2) {
+    return room.players.length < 2
+      ? 'Waiting for another player to join.'
+      : 'Waiting for another player to join or reconnect.';
   }
-  const notReady = room.players
+  const notReady = connected
     .filter((player) => !player.ready)
     .map((player) => (player.seat === mySeat ? 'you' : player.name));
   return notReady.length === 0 ? 'Everyone is ready.' : `Waiting for ${listNames(notReady)} to get ready.`;

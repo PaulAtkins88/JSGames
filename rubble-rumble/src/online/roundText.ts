@@ -9,6 +9,10 @@ export const WATCHING_TEXT = 'Watching the others';
 export const NEXT_ROUND_TEXT = 'Press Ready in the room for the next round.';
 export const RESYNC_TEXT = 'Your board was out of step with the room, so it snapped back.';
 export const GO_TEXT = 'Go!';
+/** The status for a player who joined, or came back after being knocked out, while a round is on. */
+export const WATCHING_JOIN_TEXT = 'Watching: you join the next round.';
+/** The status for a player whose connection dropped during a round. */
+export const RECONNECTING_ROUND_TEXT = 'Reconnecting...';
 
 /** The countdown before a round: "3", "2", "1", then "Go!". */
 export const countdownLabel = (remainingMs: number): string =>
@@ -30,11 +34,16 @@ export function roundOverHeading(winner: Seat | null, mySeat: Seat | null, playe
 export const ROUND_ENDED_HEADING = 'The round is over';
 
 /** The text alternative for a mini board. */
-export const miniBoardLabel = (name: string, out: boolean): string => `${name}'s board${out ? ', out' : ''}`;
+export function miniBoardLabel(name: string, out: boolean, away = false): string {
+  const state = out ? ', out' : away ? ', reconnecting' : '';
+  return `${name}'s board${state}`;
+}
 
 export const AIM_TAG = 'Aim';
 
 /** The accessible name of a mini board's button: the button hides its canvas's label, so it says when they are out. */
+export const AWAY_TAG = 'Reconnecting';
+
 export const aimButtonLabel = (name: string, out: boolean): string => (out ? `${name} is out` : `Aim at ${name}`);
 
 const CHARGE_NAMES: Readonly<Record<ChargeKind, string>> = {

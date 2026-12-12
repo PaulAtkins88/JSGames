@@ -66,6 +66,26 @@ function lock(round: PlayerRound, piece: ActivePiece): PlayerRound {
   };
 }
 
+/** The placement the room server chose for a piece whose lock deadline passed (`forcedLock`). */
+export interface Placement {
+  readonly rotation: ActivePiece['rotation'];
+  readonly row: number;
+  readonly col: number;
+}
+
+/**
+ * Locks the falling piece `pieceIndex` at the placement the room server chose. A round that is not
+ * falling that piece (already locked and waiting for its reply, or knocked out) is left as it is: a
+ * lock this page already sent is answered by the server's own rejection, which snaps the board.
+ */
+export function forceLock(round: PlayerRound, pieceIndex: number, placement: Placement): PlayerRound {
+  if (round.state.kind !== 'falling' || round.pieceIndex !== pieceIndex) {
+    return round;
+  }
+  const { rotation, row, col } = placement;
+  return lock(round, { ...round.state.piece, rotation, row, col });
+}
+
 /** Spawns the piece after the locked one (rows are cleared first, so a clear cannot knock you out). */
 export function spawnNext(round: PlayerRound): PlayerRound {
   if (round.state.kind !== 'locked') {
