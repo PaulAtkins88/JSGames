@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { IN_ROUND_GRACE_MS, PROTOCOL_VERSION, REPLACED_CLOSE_CODE, clientMessageSchema } from '../protocol/messages';
-import { RECONNECT_DELAYS_MS, afterClose, rejoinMessage } from './reconnect';
+import {
+  RECONNECT_DELAYS_MS,
+  afterClose,
+  endsSession,
+  freesSeatOnError,
+  rejoinMessage,
+  rejoinsAfterError,
+} from './reconnect';
 
 describe('RECONNECT_DELAYS_MS', () => {
   it('backs off and fits inside the in-round grace', () => {
@@ -31,6 +38,50 @@ describe('afterClose', () => {
 
   it('does not retry without a seat to take back', () => {
     expect(afterClose(1006, false, 0)).toEqual({ kind: 'lost', reason: 'unreachable' });
+  });
+});
+
+describe('rejoinsAfterError', () => {
+  it('rejoins after rateLimited when there is a seat to take back, and only then', () => {
+    expect(rejoinsAfterError('rateLimited', true)).toBe(true);
+    expect(rejoinsAfterError('rateLimited', false)).toBe(false);
+    expect(rejoinsAfterError('invalidMessage', true)).toBe(false);
+  });
+
+  it('treats the close after it as a drop, so the attempt cap still applies', () => {
+    expect(afterClose(1008, true, 0)).toEqual({ kind: 'retry', delayMs: RECONNECT_DELAYS_MS[0] });
+    expect(afterClose(1008, true, RECONNECT_DELAYS_MS.length)).toEqual({ kind: 'lost', reason: 'gaveUp' });
+  });
+});
+
+describe('endsSession', () => {
+  it('ends on a closing error, except rateLimited with a seat to take back', () => {
+    expect(endsSession('invalidMessage', true)).toBe(true);
+    expect(endsSession('roomNotFound', false)).toBe(true);
+    expect(endsSession('rateLimited', false)).toBe(true);
+    expect(endsSession('rateLimited', true)).toBe(false);
+  });
+
+  it('does not end on an error that leaves the player in the room', () => {
+    expect(endsSession('notHost', true)).toBe(false);
+  });
+});
+
+describe('freesSeatOnError', () => {
+  it('frees a held seat when the session ends on an error', () => {
+    expect(freesSeatOnError('invalidMessage', true, true)).toBe(true);
+  });
+
+  it('has nothing to free before a welcome', () => {
+    expect(freesSeatOnError('invalidMessage', false, false)).toBe(false);
+  });
+
+  it('keeps the seat on rateLimited, which rejoins instead', () => {
+    expect(freesSeatOnError('rateLimited', true, true)).toBe(false);
+  });
+
+  it('keeps the seat on an error that does not end the session', () => {
+    expect(freesSeatOnError('notHost', true, true)).toBe(false);
   });
 });
 

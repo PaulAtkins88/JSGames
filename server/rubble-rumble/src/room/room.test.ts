@@ -9,6 +9,8 @@ import {
   forceLockInRound,
   knockOut,
   nextDeadline,
+  isCurrentRoom,
+  needsSweep,
   rejoinRoom,
   cycleInRound,
   fireInRound,
@@ -35,6 +37,7 @@ const player = (seat: Seat, name: string, extra: { ready?: boolean; tally?: numb
   ready: false,
   tally: 0,
   reconnectToken: tokenFor(name),
+  previousToken: null,
   disconnectedAt: null,
   ...extra,
 });
@@ -397,15 +400,34 @@ describe('dropping and rejoining', () => {
 
   it('puts a player back on their seat with the right token, connected, with a new token', () => {
     const room = rejoinedOrThrow(dropPlayer(roomOf('A', 'B'), 2, NOW), tokenFor('B'), 'fresh');
-    expect(room.players[1]).toEqual({ ...player(2, 'B'), reconnectToken: 'fresh' });
+    expect(room.players[1]).toEqual({ ...player(2, 'B'), reconnectToken: 'fresh', previousToken: tokenFor('B') });
     expect(rejoinRoom(room, 'fresh', 'again', NOW)).toMatchObject({ type: 'rejoined', seat: 2 });
   });
 
-  it('refuses a wrong token, and the old one once it has been used', () => {
-    const room = roomOf('A', 'B');
-    expect(rejoinRoom(room, 'nobody', 'fresh', NOW)).toEqual({ type: 'refused', code: 'roomNotFound' });
-    const rejoined = rejoinedOrThrow(room, tokenFor('B'), 'fresh');
-    expect(rejoinRoom(rejoined, tokenFor('B'), 'again', NOW)).toEqual({ type: 'refused', code: 'roomNotFound' });
+  it('refuses a wrong token', () => {
+    expect(rejoinRoom(roomOf('A', 'B'), 'nobody', 'fresh', NOW)).toEqual({ type: 'refused', code: 'roomNotFound' });
+  });
+
+  it('takes the previous token too, so a rejoin whose welcome was lost can be tried again', () => {
+    const lost = rejoinedOrThrow(dropPlayer(roomOf('A', 'B'), 2, NOW), tokenFor('B'), 'lost-welcome');
+    const again = rejoinRoom(lost, tokenFor('B'), 'second', NOW + 1);
+    expect(again).toMatchObject({ type: 'rejoined', seat: 2 });
+    if (again.type === 'rejoined') {
+      expect(again.room.players[1]).toMatchObject({ reconnectToken: 'second', previousToken: tokenFor('B') });
+    }
+  });
+
+  it('refuses a token two rejoins old', () => {
+    const once = rejoinedOrThrow(roomOf('A', 'B'), tokenFor('B'), 'one');
+    const twice = rejoinedOrThrow(once, 'one', 'two');
+    expect(rejoinRoom(twice, tokenFor('B'), 'three', NOW)).toEqual({ type: 'refused', code: 'roomNotFound' });
+    expect(rejoinRoom(twice, 'one', 'three', NOW)).toMatchObject({ type: 'rejoined' });
+  });
+
+  it('keeps the seat on the current token only, so the replaced socket is still retired', () => {
+    const rejoined = rejoinedOrThrow(roomOf('A', 'B'), tokenFor('B'), 'fresh');
+    expect(rejoined.players[1]?.reconnectToken).toBe('fresh');
+    expect(rejoined.players[1]?.previousToken).toBe(tokenFor('B'));
   });
 
   it('lets a connected player rejoin (a second tab): the seat takes the new token', () => {
@@ -420,6 +442,59 @@ describe('dropping and rejoining', () => {
     expect(loaded.players.map((p) => p.disconnectedAt)).toEqual([NOW, null, NOW - 50]);
     expect(loaded.hostSeat).toBe(2);
     expect(dropLostConnections(room, new Set([tokenFor('A'), tokenFor('B')]), NOW)).toBe(room);
+  });
+});
+
+describe('needsSweep', () => {
+  it('is false with no room, and for a lobby where everyone is connected', () => {
+    expect(needsSweep(null)).toBe(false);
+    expect(needsSweep(roomOf('A', 'B'))).toBe(false);
+  });
+
+  it('is true while a round is on', () => {
+    expect(needsSweep(playingRoom('A', 'B'))).toBe(true);
+  });
+
+  it('is true while a seat is dropped, and false again once it rejoins', () => {
+    const dropped = dropPlayer(roomOf('A', 'B'), 2, NOW);
+    expect(needsSweep(dropped)).toBe(true);
+    expect(needsSweep(rejoinedOrThrow(dropped, tokenFor('B'), 'fresh'))).toBe(false);
+  });
+});
+
+describe('isCurrentRoom', () => {
+  it('accepts a room of the current shape, in the lobby or in a round', () => {
+    expect(isCurrentRoom(roomOf('A', 'B'))).toBe(true);
+    expect(isCurrentRoom(playingRoom('A', 'B'))).toBe(true);
+  });
+
+  it('refuses a room whose player lacks reconnectToken, previousToken or disconnectedAt', () => {
+    const room = roomOf('A', 'B');
+    const [first = player(1, 'A'), ...rest] = room.players;
+    const { reconnectToken, ...noToken } = first;
+    const { previousToken, ...noPrevious } = first;
+    const { disconnectedAt, ...noDisconnected } = first;
+    for (const old of [noToken, noPrevious, noDisconnected]) {
+      expect(isCurrentRoom({ ...room, players: [old, ...rest] })).toBe(false);
+    }
+  });
+
+  it('refuses a round that lacks startsAt, or a round player that lacks linesCleared or spawnedAt', () => {
+    const { round, ...room } = playingRoom('A', 'B');
+    expect(round).not.toBeNull();
+    if (round === null) {
+      return;
+    }
+    const { startsAt, ...noStart } = round;
+    expect(isCurrentRoom({ ...room, round: noStart })).toBe(false);
+    const [first, ...others] = round.players;
+    if (first === undefined) {
+      throw new Error('expected a player in the round');
+    }
+    const { linesCleared, ...noLines } = first;
+    const { spawnedAt, ...noSpawn } = first;
+    expect(isCurrentRoom({ ...room, round: { ...round, players: [noLines, ...others] } })).toBe(false);
+    expect(isCurrentRoom({ ...room, round: { ...round, players: [noSpawn, ...others] } })).toBe(false);
   });
 });
 

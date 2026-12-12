@@ -1,6 +1,13 @@
-import { isClosingError, type ClientMessage, type Seat, type ServerMessage } from '../protocol/messages';
+import { type ClientMessage, type Seat, type ServerMessage } from '../protocol/messages';
 import { openRoom, type RoomClient } from '../lobby/roomClient';
-import { afterClose, rejoinMessage, type LostReason } from './reconnect';
+import {
+  afterClose,
+  endsSession,
+  freesSeatOnError,
+  rejoinMessage,
+  rejoinsAfterError,
+  type LostReason,
+} from './reconnect';
 
 export type RoomState = Extract<ServerMessage, { type: 'roomState' }>;
 
@@ -93,8 +100,18 @@ export class RoomSession {
     } else if (message.type === 'roomState') {
       this.#room = message;
     }
+    const hasToken = this.#reconnectToken !== null;
+    if (message.type === 'error' && rejoinsAfterError(message.code, hasToken)) {
+      // Not passed on: the close that follows is handled like a drop, and the page shows "Reconnecting...".
+      return;
+    }
+    const ends = message.type === 'error' && endsSession(message.code, hasToken);
+    if (message.type === 'error' && freesSeatOnError(message.code, hasToken, this.#seat !== null)) {
+      // Closing alone would keep the seat for the grace time.
+      this.send({ type: 'leave' });
+    }
     this.#handlers.onMessage(message);
-    if (message.type === 'error' && isClosingError(message.code)) {
+    if (ends) {
       this.close();
     }
   }

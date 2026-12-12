@@ -19,16 +19,16 @@ import {
   type ServerContext,
   type SocketState,
 } from './room/connection';
+import { fullBucket, takeToken, type Bucket } from './gate/tokenBucket';
 import {
   HEARTBEAT_SWEEP_MS,
+  MESSAGE_BUCKET,
+  earliest,
   firstMessageDeadline,
-  fullBucket,
   overdueReason,
-  takeToken,
   tokenFromBytes,
-  type TokenBucket,
 } from './room/limits';
-import { nextDeadline, type Room } from './room/room';
+import { isCurrentRoom, needsSweep, nextDeadline, type Room, type StoredRoom } from './room/room';
 import type { Env } from './worker';
 
 /** What each socket carries through hibernation. */
@@ -38,7 +38,7 @@ interface SocketAttachment {
   /** Epoch milliseconds. */
   readonly openedAt: number;
   readonly lastMessageAt: number | null;
-  readonly bucket: TokenBucket;
+  readonly bucket: Bucket;
 }
 
 /** Headers the Worker sets on the upgrade it forwards here, replacing any the client sent. */
@@ -94,12 +94,6 @@ function release(ws: WebSocket, attachment: SocketAttachment): void {
   }
 }
 
-const earliest = (times: readonly (number | null)[]): number | null =>
-  times.reduce<number | null>(
-    (first, time) => (time !== null && (first === null || time < first) ? time : first),
-    null,
-  );
-
 /**
  * One room, named by its code. A thin adapter: the rules are in `room/`, and this class only stores
  * the room, keeps the sockets (with the Hibernation API, so an idle room costs nothing, and pings
@@ -124,7 +118,12 @@ export class RoomObject extends DurableObject<Env> {
    */
   private async load(): Promise<void> {
     const now = Date.now();
-    const stored = (await this.ctx.storage.get<Room>(ROOM_KEY)) ?? null;
+    const found = (await this.ctx.storage.get<StoredRoom>(ROOM_KEY)) ?? null;
+    // A room stored by an older version lacks fields this one needs: it is cleared, not loaded.
+    const stored = found !== null && isCurrentRoom(found) ? found : null;
+    if (found !== null && stored === null) {
+      await this.ctx.storage.deleteAll();
+    }
     this.room = stored;
     this.sweepAt = (await this.ctx.storage.get<number>(SWEEP_KEY)) ?? null;
     if (stored !== null) {
@@ -162,7 +161,7 @@ export class RoomObject extends DurableObject<Env> {
       socket: { kind: intent === 'create' ? 'creating' : 'joining' },
       openedAt: now,
       lastMessageAt: null,
-      bucket: fullBucket(now),
+      bucket: fullBucket(MESSAGE_BUCKET, now),
     };
     server.serializeAttachment(attachment);
     await this.settle(now);
@@ -177,22 +176,21 @@ export class RoomObject extends DurableObject<Env> {
     }
     const now = Date.now();
     await this.runDue(now);
-    const bucket = takeToken(attachment.bucket, now);
-    const outcome =
-      bucket === null
-        ? closeWithError(this.room, attachment.socket, 'rateLimited', now)
-        : handleMessage(
-            this.room,
-            attachment.roomCode,
-            attachment.socket,
-            typeof message === 'string' ? message : null,
-            contextAt(now),
-          );
+    const taken = takeToken(attachment.bucket, MESSAGE_BUCKET, now);
+    const outcome = !taken.granted
+      ? closeWithError(this.room, attachment.socket, 'rateLimited', now)
+      : handleMessage(
+          this.room,
+          attachment.roomCode,
+          attachment.socket,
+          typeof message === 'string' ? message : null,
+          contextAt(now),
+        );
     ws.serializeAttachment({
       ...attachment,
       socket: outcome.socket,
       lastMessageAt: now,
-      bucket: bucket ?? attachment.bucket,
+      bucket: taken.bucket,
     } satisfies SocketAttachment);
     for (const reply of outcome.replies) {
       send(ws, reply);
@@ -212,11 +210,11 @@ export class RoomObject extends DurableObject<Env> {
     return this.lost(ws);
   }
 
-  /** Runs at the earliest deadline: due deadlines, then sockets that never spoke or went silent. */
+  /** Runs at the earliest deadline: due deadlines, then sockets that never spoke or, when a sweep is due, went silent. */
   override async alarm(): Promise<void> {
     const now = Date.now();
     await this.runDue(now);
-    const sweep = this.sweepAt === null || this.sweepAt <= now;
+    const sweep = this.sweepAt !== null && this.sweepAt <= now;
     for (const { ws, attachment } of this.openSockets()) {
       const reason = overdueReason(
         { ...attachment, lastPongAt: this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? null },
@@ -302,14 +300,16 @@ export class RoomObject extends DurableObject<Env> {
   }
 
   /**
-   * One alarm at the earliest of the room's deadlines, the first-message deadlines and, while any
-   * socket is open, the heartbeat sweep. No alarm at all when there is nothing to wait for.
+   * One alarm at the earliest of the room's deadlines, the first-message deadlines and, while a
+   * socket is open and the room has a round on or a dropped seat (`needsSweep`), the heartbeat
+   * sweep. An idle lobby is not woken for it. No alarm at all when there is nothing to wait for.
    */
   private async schedule(now: number): Promise<void> {
     const open = this.openSockets();
-    if (open.length > 0 && this.sweepAt === null) {
+    const sweeping = open.length > 0 && needsSweep(this.room);
+    if (sweeping && this.sweepAt === null) {
       await this.setSweepAt(now + HEARTBEAT_SWEEP_MS);
-    } else if (open.length === 0 && this.sweepAt !== null) {
+    } else if (!sweeping && this.sweepAt !== null) {
       await this.setSweepAt(null);
     }
     const next = earliest([

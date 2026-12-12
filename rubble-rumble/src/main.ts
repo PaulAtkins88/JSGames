@@ -608,7 +608,8 @@ function changeAim(event: KeyboardEvent): boolean {
     seat = seatAim(players, mySeat, digit);
   }
   event.preventDefault();
-  if (seat !== null) {
+  // A held key aims once, not once per repeat.
+  if (seat !== null && !event.repeat) {
     sendAim(seat);
   }
   return true;

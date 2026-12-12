@@ -1,13 +1,16 @@
 /**
  * The per-socket limits, pure so they can be tested without sockets or timers: the message rate,
  * the first-message deadline and the heartbeat. `RoomObject` keeps each socket's numbers in its
- * attachment and carries out what these decide.
+ * attachment and carries out what these decide. The message bucket itself is `gate/tokenBucket`.
  */
+import type { BucketConfig } from '../gate/tokenBucket';
 
 /** Messages a second one socket may send, on average. */
 export const MESSAGES_PER_SECOND = 10;
 /** Messages one socket may send at once before the rate applies. */
 export const MESSAGE_BURST = 20;
+/** One socket's message budget: `MESSAGES_PER_SECOND` refill, up to `MESSAGE_BURST`. */
+export const MESSAGE_BUCKET: BucketConfig = { refillPerMs: MESSAGES_PER_SECOND / 1000, burst: MESSAGE_BURST };
 /** A socket that has not sent its first message by then is closed. */
 export const FIRST_MESSAGE_MS = 5000;
 /**
@@ -18,24 +21,12 @@ export const SILENT_SOCKET_MS = 90_000;
 /** The heartbeat sweep looks for dead sockets at most this often. */
 export const HEARTBEAT_SWEEP_MS = 60_000;
 
-/** A token bucket: `tokens` as they were at `at` (epoch milliseconds). Plain data, so it fits in an attachment. */
-export interface TokenBucket {
-  readonly tokens: number;
-  readonly at: number;
-}
-
-/** A full bucket at `now`, for a new socket. */
-export const fullBucket = (now: number): TokenBucket => ({ tokens: MESSAGE_BURST, at: now });
-
-/**
- * Takes one token at `now` for a message: the bucket after it, or null when the socket is over the
- * rate. Tokens refill at `MESSAGES_PER_SECOND` up to `MESSAGE_BURST`.
- */
-export function takeToken(bucket: TokenBucket, now: number): TokenBucket | null {
-  const elapsed = Math.max(0, now - bucket.at);
-  const tokens = Math.min(MESSAGE_BURST, bucket.tokens + (elapsed * MESSAGES_PER_SECOND) / 1000);
-  return tokens < 1 ? null : { tokens: tokens - 1, at: now };
-}
+/** The earliest of the given times, ignoring null and any that is not a finite number; null when none is. */
+export const earliest = (times: readonly (number | null)[]): number | null =>
+  times.reduce<number | null>(
+    (first, time) => (time !== null && Number.isFinite(time) && (first === null || time < first) ? time : first),
+    null,
+  );
 
 /** What the limits know about one open socket. */
 export interface SocketTimes {

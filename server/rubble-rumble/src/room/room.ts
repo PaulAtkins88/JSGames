@@ -26,6 +26,7 @@ import {
   setAim,
   type ForcedPlacement,
   type Round,
+  type RoundPlayer,
   type RoundLockOutcome,
 } from './round';
 
@@ -41,6 +42,11 @@ export interface RoomPlayer {
    * the one socket that holds the seat now.
    */
   readonly reconnectToken: string;
+  /**
+   * The token before `reconnectToken`, or null at create and join. A rejoin whose `welcome` was lost
+   * leaves the page holding this one, so it takes the seat back too (once). It does not hold the seat.
+   */
+  readonly previousToken: string | null;
   /** When the player's connection was lost, in epoch milliseconds; null while they are connected. */
   readonly disconnectedAt: number | null;
 }
@@ -128,9 +134,12 @@ export const isConnected = (player: RoomPlayer): boolean => player.disconnectedA
 const playerAt = (room: Room, seat: Seat): RoomPlayer | undefined =>
   room.players.find((player) => player.seat === seat);
 
-/** The seat whose current socket carries `token`, or undefined when no seat does. */
+/**
+ * The seat that `token` takes back: the one whose current socket carries it, or whose previous
+ * token it is (a rejoin whose `welcome` never arrived). Undefined when no seat has it.
+ */
 export const seatOfToken = (room: Room, token: string): Seat | undefined =>
-  room.players.find((player) => player.reconnectToken === token)?.seat;
+  room.players.find((player) => player.reconnectToken === token || player.previousToken === token)?.seat;
 
 /** The first seat after `seat`, wrapping round to the lowest, among the players that pass `test`. */
 function nextSeatAfter(players: readonly RoomPlayer[], seat: Seat, test: (player: RoomPlayer) => boolean): Seat | null {
@@ -155,7 +164,9 @@ function withConnectedHost(room: Room): Room {
 export const createRoom = (code: string, name: string, token: string): Room => ({
   code,
   hostSeat: 1,
-  players: [{ seat: 1, name, ready: false, tally: 0, reconnectToken: token, disconnectedAt: null }],
+  players: [
+    { seat: 1, name, ready: false, tally: 0, reconnectToken: token, previousToken: null, disconnectedAt: null },
+  ],
   round: null,
 });
 
@@ -169,14 +180,24 @@ export function joinRoom(room: Room, name: string, token: string): JoinOutcome {
   if (seat === undefined) {
     return { type: 'refused', code: 'roomFull' };
   }
-  const joiner: RoomPlayer = { seat, name, ready: false, tally: 0, reconnectToken: token, disconnectedAt: null };
+  const joiner: RoomPlayer = {
+    seat,
+    name,
+    ready: false,
+    tally: 0,
+    reconnectToken: token,
+    previousToken: null,
+    disconnectedAt: null,
+  };
   const players = [...room.players, joiner].sort((a, b) => a.seat - b.seat);
   return { type: 'seated', room: withConnectedHost({ ...room, players }), seat };
 }
 
 /**
  * Puts the player whose seat `token` was given for back on it, connected, with `newToken`, which
- * also retires any socket that still held it (a second tab). A player still in the round has their
+ * also retires any socket that still held it (a second tab). `token` may be the seat's current
+ * token or the one before it, so a rejoin whose `welcome` was lost can be tried again; it then
+ * becomes the previous token, and one two rejoins old is refused. A player still in the round has their
  * piece spawn again at `now`. A token no seat carries is `roomNotFound`.
  */
 export function rejoinRoom(room: Room, token: string, newToken: string, now: number): RejoinOutcome {
@@ -185,7 +206,7 @@ export function rejoinRoom(room: Room, token: string, newToken: string, now: num
     return { type: 'refused', code: 'roomNotFound' };
   }
   const players = room.players.map((player) =>
-    player.seat === seat ? { ...player, reconnectToken: newToken, disconnectedAt: null } : player,
+    player.seat === seat ? { ...player, reconnectToken: newToken, previousToken: token, disconnectedAt: null } : player,
   );
   const round = room.round !== null && isInRound(room.round, seat) ? respawn(room.round, seat, now) : room.round;
   return { type: 'rejoined', room: withConnectedHost({ ...room, players, round }), seat };
@@ -396,6 +417,44 @@ function deadlines(room: Room): readonly RoomDeadline[] {
         : { kind: 'knockOut', seat, at: disconnectedAt + IN_ROUND_GRACE_MS },
     ];
   });
+}
+
+/**
+ * Whether the room needs the silent-socket sweep: a round is on, or a seat is dropped. Otherwise
+ * nobody is waiting on a lost connection being noticed, so an idle lobby need not wake for it.
+ */
+export const needsSweep = (room: Room | null): boolean =>
+  room !== null && (room.round !== null || room.players.some((player) => !isConnected(player)));
+
+/**
+ * What storage may hold: a room of the current shape, or an older one that lacks some of its fields.
+ */
+export interface StoredRoom {
+  readonly players: readonly Partial<RoomPlayer>[];
+  readonly round: (Omit<Partial<Round>, 'players'> & { readonly players?: readonly Partial<RoundPlayer>[] }) | null;
+}
+
+const isNumber = (value: number | undefined): boolean => typeof value === 'number';
+
+/**
+ * True when a stored room has the fields this version needs: every player has `reconnectToken`,
+ * `previousToken` and `disconnectedAt`, and a round has `startsAt` and, for each player, `linesCleared`
+ * and `spawnedAt`. A room from an older version does not, and is not loaded.
+ */
+export function isCurrentRoom(stored: StoredRoom): stored is Room {
+  const playersOk = stored.players.every(
+    (player) =>
+      typeof player.reconnectToken === 'string' &&
+      (player.previousToken === null || typeof player.previousToken === 'string') &&
+      (player.disconnectedAt === null || isNumber(player.disconnectedAt)),
+  );
+  const { round } = stored;
+  const roundOk =
+    round === null ||
+    (isNumber(round.startsAt) &&
+      round.players !== undefined &&
+      round.players.every((player) => isNumber(player.linesCleared) && isNumber(player.spawnedAt)));
+  return playersOk && roundOk;
 }
 
 /**

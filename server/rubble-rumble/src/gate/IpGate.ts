@@ -1,12 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Env } from '../worker';
-import { isExhausted, noFailedJoins, recordFailedJoin, type FailedJoins } from './failedJoins';
-import { fullBucket, takeToken, type Bucket, type BucketConfig } from './tokenBucket';
+import { admit, type GateIntent, type GateState } from './admit';
+import { noFailedJoins, recordFailedJoin } from './failedJoins';
 
-/** Upgrades per IP: 10 a minute refill, burst 20. */
-export const CONNECTION_BUCKET: BucketConfig = { refillPerMs: 10 / 60_000, burst: 20 };
-
-export type GateIntent = 'create' | 'join';
+export type { GateIntent } from './admit';
 
 /**
  * One per client IP (`env.GATES.getByName(ip)`). It rate limits upgrades to the room routes.
@@ -16,22 +13,17 @@ export type GateIntent = 'create' | 'join';
  * they would not get from another IP. The rules are the pure functions beside this file.
  */
 export class IpGate extends DurableObject<Env> {
-  private connections: Bucket | null = null;
-  private failedJoins: FailedJoins = noFailedJoins;
+  private state: GateState = { connections: null, failedJoins: noFailedJoins };
 
   /** True when this upgrade may go on. Takes a connection token; a join also needs unspent failed joins. */
   admit(intent: GateIntent): boolean {
-    const now = Date.now();
-    if (intent === 'join' && isExhausted(this.failedJoins, now)) {
-      return false;
-    }
-    const taken = takeToken(this.connections ?? fullBucket(CONNECTION_BUCKET, now), CONNECTION_BUCKET, now);
-    this.connections = taken.bucket;
-    return taken.granted;
+    const result = admit(this.state, intent, Date.now());
+    this.state = result.state;
+    return result.admitted;
   }
 
   /** A join this IP made reached no room. */
   recordFailedJoin(): void {
-    this.failedJoins = recordFailedJoin(this.failedJoins, Date.now());
+    this.state = { ...this.state, failedJoins: recordFailedJoin(this.state.failedJoins, Date.now()) };
   }
 }

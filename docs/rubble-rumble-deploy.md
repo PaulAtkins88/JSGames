@@ -116,6 +116,8 @@ Workers Builds applies `v2` on the next deploy from `main` with no manual step.
   or `/rooms/<CODE>`.
 - **Failed joins:** 20 per 10-minute window from the first failure. A join to a code with no room
   counts one. While an IP has used them all, every join from it is refused (creating a room still works).
+  The gate keeps these counts in memory, so an IP that goes quiet long enough for the gate to be
+  evicted starts afresh sooner than the 10 minutes.
 - A refused upgrade gets a real WebSocket that sends `error rateLimited` and closes (code 1008), so
   the page can show why.
 - State is in memory only. If Cloudflare evicts a gate, that IP simply gets a fresh budget. That

@@ -1,20 +1,26 @@
 import { describe, expect, it } from 'vitest';
+import { fullBucket, takeToken as takeFrom, type Bucket } from '../gate/tokenBucket';
 import {
   FIRST_MESSAGE_MS,
+  MESSAGE_BUCKET,
   MESSAGE_BURST,
   SILENT_SOCKET_MS,
+  earliest,
   firstMessageDeadline,
-  fullBucket,
   overdueReason,
-  takeToken,
   tokenFromBytes,
-  type TokenBucket,
 } from './limits';
 
 const T = 1_000_000;
 
+/** The message bucket's take: the bucket after it, or null when the socket is over the rate. */
+const takeToken = (bucket: Bucket, now: number): Bucket | null => {
+  const taken = takeFrom(bucket, MESSAGE_BUCKET, now);
+  return taken.granted ? taken.bucket : null;
+};
+
 /** Takes `count` tokens at `now`, one after another; null once the bucket runs dry. */
-const takeMany = (bucket: TokenBucket | null, count: number, now: number): TokenBucket | null => {
+const takeMany = (bucket: Bucket | null, count: number, now: number): Bucket | null => {
   let current = bucket;
   for (let taken = 0; taken < count && current !== null; taken += 1) {
     current = takeToken(current, now);
@@ -22,15 +28,15 @@ const takeMany = (bucket: TokenBucket | null, count: number, now: number): Token
   return current;
 };
 
-describe('takeToken', () => {
+describe('MESSAGE_BUCKET', () => {
   it('lets a burst of 20 through at once, and refuses the 21st', () => {
-    const drained = takeMany(fullBucket(T), MESSAGE_BURST, T);
+    const drained = takeMany(fullBucket(MESSAGE_BUCKET, T), MESSAGE_BURST, T);
     expect(drained).not.toBeNull();
     expect(drained && takeToken(drained, T)).toBeNull();
   });
 
   it('refills at 10 a second', () => {
-    const drained = takeMany(fullBucket(T), MESSAGE_BURST, T);
+    const drained = takeMany(fullBucket(MESSAGE_BUCKET, T), MESSAGE_BURST, T);
     expect(drained && takeToken(drained, T + 99)).toBeNull();
     expect(drained && takeToken(drained, T + 100)).not.toBeNull();
     expect(takeMany(drained, 10, T + 1000)).not.toBeNull();
@@ -38,11 +44,11 @@ describe('takeToken', () => {
   });
 
   it('never holds more than the burst', () => {
-    expect(takeMany(fullBucket(T), MESSAGE_BURST + 1, T + 60_000)).toBeNull();
+    expect(takeMany(fullBucket(MESSAGE_BUCKET, T), MESSAGE_BURST + 1, T + 60_000)).toBeNull();
   });
 
   it('sustains 10 a second for as long as it lasts', () => {
-    let bucket: TokenBucket | null = fullBucket(T);
+    let bucket: Bucket | null = fullBucket(MESSAGE_BUCKET, T);
     for (let tick = 1; tick <= 600 && bucket !== null; tick += 1) {
       bucket = takeToken(bucket, T + tick * 100);
     }
@@ -50,7 +56,7 @@ describe('takeToken', () => {
   });
 
   it('does not refill when the clock steps back', () => {
-    const drained = takeMany(fullBucket(T), MESSAGE_BURST, T);
+    const drained = takeMany(fullBucket(MESSAGE_BUCKET, T), MESSAGE_BURST, T);
     expect(drained && takeToken(drained, T - 5000)).toBeNull();
   });
 });
@@ -76,6 +82,22 @@ describe('overdueReason', () => {
     const pinging = { ...seated, lastPongAt: T + 50_000 };
     expect(overdueReason(pinging, T + 1000 + SILENT_SOCKET_MS)).toBeNull();
     expect(overdueReason(pinging, T + 50_000 + SILENT_SOCKET_MS)).toBe('silent');
+  });
+});
+
+describe('earliest', () => {
+  it('is the smallest time, ignoring null', () => {
+    expect(earliest([null, 30, 10, 20])).toBe(10);
+  });
+
+  it('is null when there is no time', () => {
+    expect(earliest([])).toBeNull();
+    expect(earliest([null, null])).toBeNull();
+  });
+
+  it('ignores a time that is not finite, so a bad one can never become the alarm', () => {
+    expect(earliest([Number.NaN, 20, Infinity])).toBe(20);
+    expect(earliest([Number.NaN, -Infinity])).toBeNull();
   });
 });
 

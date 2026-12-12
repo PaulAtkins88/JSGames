@@ -103,10 +103,23 @@ describe('rejoinRoom', () => {
     expect(outcome.close).toBe(false);
   });
 
-  it('gives roomNotFound and closes for a wrong token, a used one, another code or no room', () => {
+  it('takes the previous token once more, for a rejoin whose welcome was lost', () => {
+    const room = roomWith(2);
+    const first = tokenOf(room, 2);
+    const lost = roomAfter(rejoin(room, first, START));
+    const outcome = rejoin(lost, first, START + 1000);
+    const token = welcomeToken(outcome);
+    expect(outcome.socket).toEqual({ kind: 'seated', seat: 2, token });
+    // The socket whose welcome was lost no longer holds the seat; this one does.
+    expect(holdsSeat(roomAfter(outcome), outcome.socket)).toBe(true);
+    expect(holdsSeat(roomAfter(outcome), seatedIn(lost, 2))).toBe(false);
+  });
+
+  it('gives roomNotFound and closes for a wrong token, one two rejoins old, another code or no room', () => {
     const room = roomWith(2);
     const used = tokenOf(room, 2);
-    const after = roomAfter(rejoin(room, used, START));
+    const once = roomAfter(rejoin(room, used, START));
+    const after = roomAfter(rejoin(once, tokenOf(once, 2), START));
     for (const outcome of [
       rejoin(room, 'w'.repeat(22), START),
       rejoin(after, used, START),

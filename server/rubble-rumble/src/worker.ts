@@ -47,9 +47,25 @@ function forward(env: Env, request: Request, code: string, intent: RoomIntent): 
   return env.ROOMS.getByName(code).fetch(new Request(request, { headers }));
 }
 
+/**
+ * The gate is a guard against floods, not a dependency of play: if its RPC fails (an overloaded or
+ * resetting object), the upgrade is let through rather than every player being locked out.
+ */
+async function admitted(gate: DurableObjectStub<IpGate>, intent: GateIntent): Promise<boolean> {
+  try {
+    return await gate.admit(intent);
+  } catch {
+    return true;
+  }
+}
+
 /** A join that reached no room counts against the IP's failed joins, then the page is told. */
 async function roomNotFound(gate: DurableObjectStub<IpGate>): Promise<Response> {
-  await gate.recordFailedJoin();
+  try {
+    await gate.recordFailedJoin();
+  } catch {
+    // Fails open too: the join just goes uncounted.
+  }
   return refuse('roomNotFound', NORMAL_CLOSURE);
 }
 
@@ -77,7 +93,7 @@ export default {
     }
     const intent: GateIntent = route.kind === 'create' ? 'create' : 'join';
     const gate = env.GATES.getByName(clientIp(request));
-    if (!(await gate.admit(intent))) {
+    if (!(await admitted(gate, intent))) {
       return refuse('rateLimited', POLICY_VIOLATION);
     }
     if (route.kind === 'create') {

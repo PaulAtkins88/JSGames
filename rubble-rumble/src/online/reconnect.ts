@@ -1,6 +1,12 @@
 /** The pure decisions of getting back into a room after the connection drops. */
 
-import { PROTOCOL_VERSION, REPLACED_CLOSE_CODE, type ClientMessage } from '../protocol/messages';
+import {
+  PROTOCOL_VERSION,
+  REPLACED_CLOSE_CODE,
+  isClosingError,
+  type ClientMessage,
+  type ErrorCode,
+} from '../protocol/messages';
 
 /**
  * How long to wait before each rejoin attempt, in order. They add up to 15 seconds of waiting, so
@@ -33,6 +39,24 @@ export function afterClose(closeCode: number, hasToken: boolean, failedAttempts:
   const delayMs = RECONNECT_DELAYS_MS[failedAttempts];
   return delayMs === undefined ? { kind: 'lost', reason: 'gaveUp' } : { kind: 'retry', delayMs };
 }
+
+/**
+ * Whether an error is a drop to rejoin from rather than the end: `rateLimited` says nothing about
+ * the seat, so with a seat to take back the close that follows is handled like an unexpected drop
+ * (the usual backoff and attempt cap).
+ */
+export const rejoinsAfterError = (code: ErrorCode, hasToken: boolean): boolean => code === 'rateLimited' && hasToken;
+
+/** Whether an error from the server ends the session: a closing error, unless the session rejoins after it. */
+export const endsSession = (code: ErrorCode, hasToken: boolean): boolean =>
+  isClosingError(code) && !rejoinsAfterError(code, hasToken);
+
+/**
+ * Whether to tell the server to free the seat before closing: the session ends on this error and
+ * has a seat (it was sent `welcome`), which would otherwise be held for the grace time.
+ */
+export const freesSeatOnError = (code: ErrorCode, hasToken: boolean, hasSeat: boolean): boolean =>
+  hasSeat && endsSession(code, hasToken);
 
 export type RejoinMessage = Extract<ClientMessage, { type: 'rejoinRoom' }>;
 
