@@ -21,8 +21,14 @@ import {
   fireCharge,
   isInRound,
   leechFindsNothing,
+  lockDeadline,
   lockForSeat,
+  LOCK_GRACE_MS,
+  MIN_PIECE_MS,
   newRound,
+  placeForSeat,
+  forcedPlacement,
+  respawn,
   removeFromRound,
   setAim,
   type Round,
@@ -36,6 +42,10 @@ const SEED = 12345;
 const NO_GAP = (): number => {
   throw new Error('no rubble should land');
 };
+
+/** Places a piece with no clock: the time floor and the countdown are `lockForSeat`'s, tested on their own. */
+const place = (round: Round, seat: Seat, placement: Placement, drawBelow: (bound: number) => number) =>
+  placeForSeat(round, seat, placement, drawBelow, 0);
 
 const placementFor = (round: Round, seat: Seat): Placement => {
   const player = round.players.find((candidate) => candidate.seat === seat);
@@ -57,7 +67,7 @@ const accepted = (outcome: RoundLockOutcome) => {
 const topOut = (start: Round, seat: Seat): { round: Round; locks: number } => {
   let round = start;
   for (let locks = 1; locks < 100; locks += 1) {
-    const outcome = accepted(lockForSeat(round, seat, placementFor(round, seat), NO_GAP));
+    const outcome = accepted(place(round, seat, placementFor(round, seat), NO_GAP));
     round = outcome.round;
     if (outcome.knockedOut) {
       return { round, locks };
@@ -76,6 +86,8 @@ const player = (seat: Seat, extra: Partial<RoundPlayer> = {}): RoundPlayer => ({
   bank: [],
   linesTowardCharge: 0,
   echo: false,
+  linesCleared: 0,
+  spawnedAt: 0,
   ...extra,
 });
 
@@ -89,8 +101,9 @@ const playerOf = (round: Round, seat: Seat): RoundPlayer => {
 
 describe('newRound', () => {
   it('puts every seat on an empty board with piece 0 next', () => {
-    expect(newRound(SEED, [1, 3])).toEqual({
+    expect(newRound(SEED, [1, 3], 0)).toEqual({
       seed: SEED,
+      startsAt: 0,
       players: [
         { ...player(1), aim: 3 },
         { ...player(3), aim: 1 },
@@ -99,14 +112,14 @@ describe('newRound', () => {
   });
 
   it('aims each player at the seat after their own, wrapping round', () => {
-    expect(newRound(SEED, [2, 4, 6]).players.map((player) => player.aim)).toEqual([4, 6, 2]);
+    expect(newRound(SEED, [2, 4, 6], 0).players.map((player) => player.aim)).toEqual([4, 6, 2]);
   });
 });
 
-describe('lockForSeat', () => {
+describe('placeForSeat', () => {
   it('accepts a good placement, locks it and moves on to the next piece', () => {
-    const round = newRound(SEED, [1, 2]);
-    const outcome = accepted(lockForSeat(round, 1, placementFor(round, 1), NO_GAP));
+    const round = newRound(SEED, [1, 2], 0);
+    const outcome = accepted(place(round, 1, placementFor(round, 1), NO_GAP));
     expect(outcome).toMatchObject({ pieceIndex: 0, linesCleared: 0, knockedOut: false });
     expect(outcome.board).not.toEqual(createBoard());
     expect(outcome.round.players.find((player) => player.seat === 1)).toMatchObject({ nextPieceIndex: 1 });
@@ -114,15 +127,15 @@ describe('lockForSeat', () => {
   });
 
   it('does not change the round it was given', () => {
-    const round = newRound(SEED, [1, 2]);
-    lockForSeat(round, 1, placementFor(round, 1), NO_GAP);
-    expect(round).toEqual(newRound(SEED, [1, 2]));
+    const round = newRound(SEED, [1, 2], 0);
+    place(round, 1, placementFor(round, 1), NO_GAP);
+    expect(round).toEqual(newRound(SEED, [1, 2], 0));
   });
 
   it('rejects the wrong piece, giving the server next index and the unchanged board', () => {
-    const round = newRound(SEED, [1, 2]);
+    const round = newRound(SEED, [1, 2], 0);
     const placement = { ...placementFor(round, 1), pieceIndex: 5 };
-    expect(lockForSeat(round, 1, placement, NO_GAP)).toEqual({
+    expect(place(round, 1, placement, NO_GAP)).toEqual({
       type: 'rejected',
       reason: 'wrongPiece',
       pieceIndex: 0,
@@ -131,16 +144,16 @@ describe('lockForSeat', () => {
   });
 
   it('rejects a placement that overlaps the stack and a floating one, with the true board', () => {
-    const start = newRound(SEED, [1, 2]);
-    const first = accepted(lockForSeat(start, 1, placementFor(start, 1), NO_GAP));
+    const start = newRound(SEED, [1, 2], 0);
+    const first = accepted(place(start, 1, placementFor(start, 1), NO_GAP));
     const good = placementFor(first.round, 1);
-    expect(lockForSeat(first.round, 1, { ...good, row: good.row + 1 }, NO_GAP)).toMatchObject({
+    expect(place(first.round, 1, { ...good, row: good.row + 1 }, NO_GAP)).toMatchObject({
       type: 'rejected',
       reason: 'doesNotFit',
       pieceIndex: 1,
       board: first.board,
     });
-    expect(lockForSeat(first.round, 1, { ...good, row: good.row - 1 }, NO_GAP)).toMatchObject({
+    expect(place(first.round, 1, { ...good, row: good.row - 1 }, NO_GAP)).toMatchObject({
       type: 'rejected',
       reason: 'notResting',
       pieceIndex: 1,
@@ -155,8 +168,8 @@ describe('lockForSeat', () => {
     if (onFloor === null) {
       throw new Error('piece 0 should spawn on an empty board');
     }
-    const round: Round = { seed: SEED, players: [player(1, { board: wall })] };
-    expect(lockForSeat(round, 1, onFloor, NO_GAP)).toEqual({
+    const round: Round = { seed: SEED, startsAt: 0, players: [player(1, { board: wall })] };
+    expect(place(round, 1, onFloor, NO_GAP)).toEqual({
       type: 'rejected',
       reason: 'unreachable',
       pieceIndex: 0,
@@ -165,21 +178,21 @@ describe('lockForSeat', () => {
   });
 
   it('rejects a rotation that is not a turn count as not fitting', () => {
-    const round = newRound(SEED, [1, 2]);
-    expect(lockForSeat(round, 1, { ...placementFor(round, 1), rotation: 9 }, NO_GAP)).toMatchObject({
+    const round = newRound(SEED, [1, 2], 0);
+    expect(place(round, 1, { ...placementFor(round, 1), rotation: 9 }, NO_GAP)).toMatchObject({
       type: 'rejected',
       reason: 'doesNotFit',
     });
   });
 
   it('says notInRound for a seat that is not in the round', () => {
-    const round = newRound(SEED, [1, 2]);
-    expect(lockForSeat(removeFromRound(round, 2), 2, placementFor(round, 2), NO_GAP)).toEqual({ type: 'notInRound' });
-    expect(lockForSeat(round, 4, placementFor(round, 1), NO_GAP)).toEqual({ type: 'notInRound' });
+    const round = newRound(SEED, [1, 2], 0);
+    expect(place(removeFromRound(round, 2), 2, placementFor(round, 2), NO_GAP)).toEqual({ type: 'notInRound' });
+    expect(place(round, 4, placementFor(round, 1), NO_GAP)).toEqual({ type: 'notInRound' });
   });
 
   it('knocks a player out once their next piece cannot spawn, and removes them from the round', () => {
-    const { round, locks } = topOut(newRound(SEED, [1, 2]), 2);
+    const { round, locks } = topOut(newRound(SEED, [1, 2], 0), 2);
     expect(locks).toBeGreaterThan(1);
     expect(isInRound(round, 2)).toBe(false);
     expect(isInRound(round, 1)).toBe(true);
@@ -221,10 +234,11 @@ describe('line-clear attacks', () => {
   it('clearing 4 lines with 1 row incoming cancels it and sends 2 rows to the aim', () => {
     const round: Round = {
       seed,
+      startsAt: 0,
       players: [player(1, { board: well, aim: 2, incoming: 1 }), player(2, { aim: 1 })],
     };
     const gaps = [4, 6];
-    const outcome = accepted(lockForSeat(round, 1, verticalI(well, 0), () => gaps.shift() ?? 0));
+    const outcome = accepted(place(round, 1, verticalI(well, 0), () => gaps.shift() ?? 0));
     expect(outcome.linesCleared).toBe(4);
     expect(outcome.effects).toEqual([]);
     expect(outcome.board).toEqual(createBoard());
@@ -237,9 +251,10 @@ describe('line-clear attacks', () => {
   it('lands the target rubble at their own next lock, with the drawn gap columns', () => {
     const attacked: Round = {
       seed,
+      startsAt: 0,
       players: [player(1, { board: well, aim: 2 }), player(2, { aim: 1 })],
     };
-    const afterAttack = accepted(lockForSeat(attacked, 1, verticalI(well, 0), NO_GAP)).round;
+    const afterAttack = accepted(place(attacked, 1, verticalI(well, 0), NO_GAP)).round;
     expect(playerOf(afterAttack, 2)).toMatchObject({ incoming: 3, board: createBoard() });
 
     const drawn = [13, 27, 40];
@@ -247,7 +262,7 @@ describe('line-clear attacks', () => {
     if (placement === null) {
       throw new Error('piece 0 should spawn');
     }
-    const landing = accepted(lockForSeat(afterAttack, 2, placement, () => (drawn.shift() ?? 0) % 10));
+    const landing = accepted(place(afterAttack, 2, placement, () => (drawn.shift() ?? 0) % 10));
     const own = lockAndClear(createBoard(), { name: pieceAt(seed, 0), ...placement });
     expect(landing.effects).toEqual([{ kind: 'rubbleRows', gapColumns: [3, 7, 0] }]);
     expect(landing.board).toEqual(addRubbleRows(own.board, [3, 7, 0]).board);
@@ -257,15 +272,15 @@ describe('line-clear attacks', () => {
 
   it('does not touch the attacker board, and sends nothing when the clear is a single line', () => {
     const single: Board = stackWithGap(1, 0);
-    const round: Round = { seed, players: [player(1, { board: single, aim: 2 }), player(2, { aim: 1 })] };
-    const outcome = accepted(lockForSeat(round, 1, verticalI(single, 0), NO_GAP));
+    const round: Round = { seed, startsAt: 0, players: [player(1, { board: single, aim: 2 }), player(2, { aim: 1 })] };
+    const outcome = accepted(place(round, 1, verticalI(single, 0), NO_GAP));
     expect(outcome.linesCleared).toBe(1);
     expect(playerOf(outcome.round, 2).incoming).toBe(0);
   });
 
   it('sends nothing when the player has no aim', () => {
-    const round: Round = { seed, players: [player(1, { board: well, aim: null })] };
-    const outcome = accepted(lockForSeat(round, 1, verticalI(well, 0), NO_GAP));
+    const round: Round = { seed, startsAt: 0, players: [player(1, { board: well, aim: null })] };
+    const outcome = accepted(place(round, 1, verticalI(well, 0), NO_GAP));
     expect(outcome.linesCleared).toBe(4);
     expect(outcome.round.players).toHaveLength(1);
   });
@@ -274,9 +289,10 @@ describe('line-clear attacks', () => {
     const topped: Board = createBoard().map((row, index) => (index === 0 ? [solid, ...row.slice(1)] : row));
     const round: Round = {
       seed,
+      startsAt: 0,
       players: [player(1, { board: topped, incoming: 1, aim: 2 }), player(2, { aim: 1, incoming: 0 })],
     };
-    const outcome = accepted(lockForSeat(round, 1, placementFor(round, 1), () => 5));
+    const outcome = accepted(place(round, 1, placementFor(round, 1), () => 5));
     expect(outcome.effects).toEqual([{ kind: 'rubbleRows', gapColumns: [5] }]);
     expect(outcome.knockedOut).toBe(true);
     expect(isInRound(outcome.round, 1)).toBe(false);
@@ -286,9 +302,10 @@ describe('line-clear attacks', () => {
     const topped: Board = createBoard().map((row, index) => (index === 0 ? [solid, ...row.slice(1)] : row));
     const round: Round = {
       seed,
+      startsAt: 0,
       players: [player(1, { aim: 2 }), player(2, { board: topped, incoming: 1, aim: 3 }), player(3, { aim: 1 })],
     };
-    const outcome = accepted(lockForSeat(round, 2, placementFor(round, 2), () => 5));
+    const outcome = accepted(place(round, 2, placementFor(round, 2), () => 5));
     expect(outcome.knockedOut).toBe(true);
     expect(playerOf(outcome.round, 1).aim).toBe(3);
     expect(playerOf(outcome.round, 3).aim).toBe(1);
@@ -306,8 +323,8 @@ describe('earning charges', () => {
   it('puts a charge on the stack for every two lines, as a chargesPlaced effect', () => {
     // Five rows with a well: the I clears four and leaves one row of nine blocks.
     const board = stackWithGap(5, 0);
-    const round: Round = { seed, players: [player(1, { board, aim: 2 }), player(2, { aim: 1 })] };
-    const outcome = accepted(lockForSeat(round, 1, verticalI(board, 0), drawing([0, 1, 0, 2])));
+    const round: Round = { seed, startsAt: 0, players: [player(1, { board, aim: 2 }), player(2, { aim: 1 })] };
+    const outcome = accepted(place(round, 1, verticalI(board, 0), drawing([0, 1, 0, 2])));
     expect(outcome.effects).toEqual([
       {
         kind: 'chargesPlaced',
@@ -324,8 +341,8 @@ describe('earning charges', () => {
 
   it('carries a single line over to the next lock, then earns a charge', () => {
     const board = stackWithGap(1, 0);
-    const round: Round = { seed, players: [player(1, { board, aim: 2 }), player(2, { aim: 1 })] };
-    const first = accepted(lockForSeat(round, 1, verticalI(board, 0), NO_GAP));
+    const round: Round = { seed, startsAt: 0, players: [player(1, { board, aim: 2 }), player(2, { aim: 1 })] };
+    const first = accepted(place(round, 1, verticalI(board, 0), NO_GAP));
     expect(first.effects).toEqual([]);
     expect(playerOf(first.round, 1).linesTowardCharge).toBe(1);
 
@@ -333,9 +350,10 @@ describe('earning charges', () => {
     const next = stackWithGap(1, 1).map((row, index) => (index < 19 ? row.map(() => null) : row));
     const carried: Round = {
       seed,
+      startsAt: 0,
       players: [player(1, { board: next, aim: 2, linesTowardCharge: 1 }), player(2, { aim: 1 })],
     };
-    const second = accepted(lockForSeat(carried, 1, verticalI(next, 1), drawing([0, 2])));
+    const second = accepted(place(carried, 1, verticalI(next, 1), drawing([0, 2])));
     expect(second.effects).toEqual([
       { kind: 'chargesPlaced', charges: [{ row: 17, col: 1, charge: EARNABLE_CHARGES[2] }] },
     ]);
@@ -344,16 +362,20 @@ describe('earning charges', () => {
 
   it('keeps the odd line when four lines meet a carry of one: two charges, one carried', () => {
     const board = stackWithGap(5, 0);
-    const round: Round = { seed, players: [player(1, { board, aim: 2, linesTowardCharge: 1 }), player(2, { aim: 1 })] };
-    const outcome = accepted(lockForSeat(round, 1, verticalI(board, 0), drawing([0, 0, 0, 0])));
+    const round: Round = {
+      seed,
+      startsAt: 0,
+      players: [player(1, { board, aim: 2, linesTowardCharge: 1 }), player(2, { aim: 1 })],
+    };
+    const outcome = accepted(place(round, 1, verticalI(board, 0), drawing([0, 0, 0, 0])));
     expect(outcome.effects).toHaveLength(1);
     expect(playerOf(outcome.round, 1).linesTowardCharge).toBe(1);
   });
 
   it('puts no charge on an empty stack, and the lines still count', () => {
     const board = stackWithGap(4, 0);
-    const round: Round = { seed, players: [player(1, { board, aim: 2 }), player(2, { aim: 1 })] };
-    const outcome = accepted(lockForSeat(round, 1, verticalI(board, 0), NO_GAP));
+    const round: Round = { seed, startsAt: 0, players: [player(1, { board, aim: 2 }), player(2, { aim: 1 })] };
+    const outcome = accepted(place(round, 1, verticalI(board, 0), NO_GAP));
     expect(outcome.effects).toEqual([]);
     expect(playerOf(outcome.round, 1).linesTowardCharge).toBe(0);
   });
@@ -377,9 +399,10 @@ describe('banking charges', () => {
     const board = charged();
     const round: Round = {
       seed,
+      startsAt: 0,
       players: [player(1, { board, aim: 2, bank: ['rubble'] }), player(2, { aim: 1 })],
     };
-    const outcome = accepted(lockForSeat(round, 1, verticalI(board, 0), NO_GAP));
+    const outcome = accepted(place(round, 1, verticalI(board, 0), NO_GAP));
     expect(playerOf(outcome.round, 1).bank).toEqual(['rubble', 'spike', 'tilt']);
   });
 
@@ -387,15 +410,16 @@ describe('banking charges', () => {
     const board = charged();
     const round: Round = {
       seed,
+      startsAt: 0,
       players: [player(1, { board, aim: 2, bank: ['rubble', 'rubble', 'rubble', 'rubble'] }), player(2, { aim: 1 })],
     };
-    const outcome = accepted(lockForSeat(round, 1, verticalI(board, 0), NO_GAP));
+    const outcome = accepted(place(round, 1, verticalI(board, 0), NO_GAP));
     expect(playerOf(outcome.round, 1).bank).toEqual(['rubble', 'rubble', 'rubble', 'rubble', 'spike']);
   });
 
   it('leaves the bank alone when no row clears', () => {
-    const round = newRound(seed, [1, 2]);
-    const outcome = accepted(lockForSeat(round, 1, placementFor(round, 1), NO_GAP));
+    const round = newRound(seed, [1, 2], 0);
+    const outcome = accepted(place(round, 1, placementFor(round, 1), NO_GAP));
     expect(playerOf(outcome.round, 1).bank).toEqual([]);
   });
 });
@@ -406,11 +430,12 @@ describe('landing attack charges', () => {
   it('draws gap columns below 10 and tilt directions below 2', () => {
     const round: Round = {
       seed,
+      startsAt: 0,
       players: [player(1, { aim: 2 }), player(2, { aim: 1, incoming: 2, incomingCharges: ['spike', 'tilt'] })],
     };
     const bounds: number[] = [];
     accepted(
-      lockForSeat(round, 2, placementFor(round, 2), (bound) => {
+      place(round, 2, placementFor(round, 2), (bound) => {
         bounds.push(bound);
         return 0;
       }),
@@ -425,10 +450,11 @@ describe('landing attack charges', () => {
     });
     const round: Round = {
       seed,
+      startsAt: 0,
       players: [player(1, { aim: 2 }), player(2, { aim: 1, incoming: 1, incomingCharges: ['tilt', 'spike', 'tilt'] })],
     };
     const draws = [4, 0, 7, 1];
-    const outcome = accepted(lockForSeat(round, 2, placementFor(round, 2), () => draws.shift() ?? 0));
+    const outcome = accepted(place(round, 2, placementFor(round, 2), () => draws.shift() ?? 0));
     expect(outcome.effects).toEqual([
       { kind: 'rubbleRows', gapColumns: [4] },
       { kind: 'tilt', direction: -1 },
@@ -443,13 +469,14 @@ describe('landing attack charges', () => {
     const board = stackWithGap(1, 0);
     const round: Round = {
       seed,
+      startsAt: 0,
       players: [
         player(1, { aim: 2 }),
         player(2, { board, aim: 1, incoming: 2, incomingCharges: ['spike'], linesTowardCharge: 1 }),
       ],
     };
     const draws = [0, 2, 3, 4, 6];
-    const outcome = accepted(lockForSeat(round, 2, verticalI(board, 0), () => draws.shift() ?? 0));
+    const outcome = accepted(place(round, 2, verticalI(board, 0), () => draws.shift() ?? 0));
     expect(outcome.effects).toEqual([
       { kind: 'chargesPlaced', charges: [{ row: 17, col: 0, charge: EARNABLE_CHARGES[2] }] },
       { kind: 'rubbleRows', gapColumns: [3, 4] },
@@ -462,10 +489,11 @@ describe('landing attack charges', () => {
     const topped: Board = createBoard().map((row, index) => (index === 1 ? [solid, ...row.slice(1)] : row));
     const round: Round = {
       seed,
+      startsAt: 0,
       players: [player(1, { aim: 2 }), player(2, { board: topped, aim: 1, incomingCharges: ['spike', 'tilt'] })],
     };
     const draws = [0, 1];
-    const outcome = accepted(lockForSeat(round, 2, placementFor(round, 2), () => draws.shift() ?? 0));
+    const outcome = accepted(place(round, 2, placementFor(round, 2), () => draws.shift() ?? 0));
     expect(outcome.knockedOut).toBe(true);
     expect(outcome.effects).toEqual([
       { kind: 'spike', column: 0 },
@@ -479,6 +507,7 @@ describe('landing attack charges', () => {
 describe('fireCharge', () => {
   const duel = (bank: readonly ChargeKind[], target: Partial<RoundPlayer> = {}): Round => ({
     seed: SEED,
+    startsAt: 0,
     players: [player(1, { aim: 2, bank }), player(2, { aim: 1, ...target })],
   });
 
@@ -511,7 +540,7 @@ describe('fireCharge', () => {
   });
 
   it('does not touch anyone else or the boards, and does not change the round it was given', () => {
-    const round = newRound(SEED, [1, 2, 3]);
+    const round = newRound(SEED, [1, 2, 3], 0);
     const armed: Round = {
       ...round,
       players: round.players.map((p) => (p.seat === 1 ? { ...p, bank: ['rubble'] } : p)),
@@ -531,7 +560,7 @@ describe('fireCharge', () => {
   it('changes nothing for an empty bank, a charge with nothing to hit, or a seat that is out', () => {
     const empty = duel([]);
     expect(fireCharge(empty, 1, 'aim')).toBe(empty);
-    const noAim: Round = { seed: SEED, players: [player(1, { aim: null, bank: ['rubble'] })] };
+    const noAim: Round = { seed: SEED, startsAt: 0, players: [player(1, { aim: null, bank: ['rubble'] })] };
     expect(fireCharge(noAim, 1, 'aim')).toBe(noAim);
     const armed = duel(['rubble']);
     expect(fireCharge(armed, 5, 'aim')).toBe(armed);
@@ -542,15 +571,16 @@ describe('fireCharge', () => {
     const seed = seedStartingWith('I');
     const round: Round = {
       seed,
+      startsAt: 0,
       players: [player(1, { aim: 2, bank: ['spike'] }), player(2, { aim: 1 })],
     };
     const fired = fireCharge(round, 1, 'aim');
     expect(playerOf(fired, 2).board).toBe(playerOf(round, 2).board);
     // The firer locking does not land it either.
-    const firerLock = accepted(lockForSeat(fired, 1, placementFor(fired, 1), NO_GAP));
+    const firerLock = accepted(place(fired, 1, placementFor(fired, 1), NO_GAP));
     expect(playerOf(firerLock.round, 2)).toMatchObject({ incomingCharges: ['spike'], board: createBoard() });
     // The target's own lock lands it.
-    const landed = accepted(lockForSeat(firerLock.round, 2, placementFor(firerLock.round, 2), drawing([3])));
+    const landed = accepted(place(firerLock.round, 2, placementFor(firerLock.round, 2), drawing([3])));
     expect(landed.effects).toEqual([{ kind: 'spike', column: 3 }]);
     expect(playerOf(landed.round, 2).incomingCharges).toEqual([]);
   });
@@ -563,6 +593,7 @@ describe('fireCharge: tactic and defence charges', () => {
     target: Partial<RoundPlayer> = {},
   ): Round => ({
     seed: SEED,
+    startsAt: 0,
     players: [player(1, { aim: 2, bank, ...own }), player(2, { aim: 1, ...target })],
   });
 
@@ -588,7 +619,7 @@ describe('fireCharge: tactic and defence charges', () => {
     });
 
     it('stays in the bank when there is no aim', () => {
-      const round: Round = { seed: SEED, players: [player(1, { aim: null, bank: ['leech'] })] };
+      const round: Round = { seed: SEED, startsAt: 0, players: [player(1, { aim: null, bank: ['leech'] })] };
       expect(fireCharge(round, 1, 'aim')).toBe(round);
     });
   });
@@ -653,6 +684,7 @@ describe('fireCharge: tactic and defence charges', () => {
 describe('leechFindsNothing', () => {
   const duel = (bank: readonly ChargeKind[], targetBank: readonly ChargeKind[]): Round => ({
     seed: SEED,
+    startsAt: 0,
     players: [player(1, { aim: 2, bank }), player(2, { aim: 1, bank: targetBank })],
   });
 
@@ -669,7 +701,7 @@ describe('leechFindsNothing', () => {
   it('is false for an empty bank, a seat that is out, or no aim', () => {
     expect(leechFindsNothing(duel([], []), 1, 'aim')).toBe(false);
     expect(leechFindsNothing(duel(['leech'], []), 5, 'aim')).toBe(false);
-    const noAim: Round = { seed: SEED, players: [player(1, { aim: null, bank: ['leech'] })] };
+    const noAim: Round = { seed: SEED, startsAt: 0, players: [player(1, { aim: null, bank: ['leech'] })] };
     expect(leechFindsNothing(noAim, 1, 'aim')).toBe(false);
   });
 });
@@ -678,14 +710,13 @@ describe('Echo at a lock', () => {
   const seed = seedStartingWith('I');
   const duel = (board: Board, own: Partial<RoundPlayer>): Round => ({
     seed,
+    startsAt: 0,
     players: [player(1, { board, aim: 2, ...own }), player(2, { aim: 1 })],
   });
 
   it('doubles a 4-line attack before it cancels incoming: 6, cancel 1, send 5', () => {
     const well = stackWithGap(4, 0);
-    const outcome = accepted(
-      lockForSeat(duel(well, { echo: true, incoming: 1 }), 1, verticalI(well, 0), (): number => 0),
-    );
+    const outcome = accepted(place(duel(well, { echo: true, incoming: 1 }), 1, verticalI(well, 0), (): number => 0));
     expect(outcome.linesCleared).toBe(4);
     expect(playerOf(outcome.round, 1)).toMatchObject({ incoming: 0, echo: false });
     expect(playerOf(outcome.round, 2).incoming).toBe(5);
@@ -693,9 +724,7 @@ describe('Echo at a lock', () => {
 
   it('uses Echo up when the whole doubled attack cancels: 2 lines, 2 incoming, send 0', () => {
     const well = stackWithGap(2, 0);
-    const outcome = accepted(
-      lockForSeat(duel(well, { echo: true, incoming: 2 }), 1, verticalI(well, 0), (): number => 0),
-    );
+    const outcome = accepted(place(duel(well, { echo: true, incoming: 2 }), 1, verticalI(well, 0), (): number => 0));
     expect(outcome.linesCleared).toBe(2);
     expect(playerOf(outcome.round, 1)).toMatchObject({ incoming: 0, echo: false });
     expect(playerOf(outcome.round, 2).incoming).toBe(0);
@@ -703,14 +732,14 @@ describe('Echo at a lock', () => {
 
   it('doubles a 2-line attack with nothing to cancel', () => {
     const well = stackWithGap(2, 0);
-    const outcome = accepted(lockForSeat(duel(well, { echo: true }), 1, verticalI(well, 0), (): number => 0));
+    const outcome = accepted(place(duel(well, { echo: true }), 1, verticalI(well, 0), (): number => 0));
     expect(playerOf(outcome.round, 2).incoming).toBe(2);
     expect(playerOf(outcome.round, 1).echo).toBe(false);
   });
 
   it('stays ready after a 1-line clear, which makes no attack', () => {
     const well = stackWithGap(1, 0);
-    const outcome = accepted(lockForSeat(duel(well, { echo: true }), 1, verticalI(well, 0), (): number => 0));
+    const outcome = accepted(place(duel(well, { echo: true }), 1, verticalI(well, 0), (): number => 0));
     expect(outcome.linesCleared).toBe(1);
     expect(playerOf(outcome.round, 1).echo).toBe(true);
     expect(playerOf(outcome.round, 2).incoming).toBe(0);
@@ -718,17 +747,17 @@ describe('Echo at a lock', () => {
 
   it('stays ready after a lock that clears nothing', () => {
     const round = duel(createBoard(), { echo: true });
-    expect(playerOf(accepted(lockForSeat(round, 1, placementFor(round, 1), (): number => 0)).round, 1).echo).toBe(true);
+    expect(playerOf(accepted(place(round, 1, placementFor(round, 1), (): number => 0)).round, 1).echo).toBe(true);
   });
 
   it('sends the plain attack when Echo is not ready', () => {
     const well = stackWithGap(4, 0);
-    const outcome = accepted(lockForSeat(duel(well, {}), 1, verticalI(well, 0), (): number => 0));
+    const outcome = accepted(place(duel(well, {}), 1, verticalI(well, 0), (): number => 0));
     expect(playerOf(outcome.round, 2).incoming).toBe(3);
   });
 
   it('starts every round with Echo not ready', () => {
-    expect(newRound(SEED, [1, 2]).players.every((p) => !p.echo)).toBe(true);
+    expect(newRound(SEED, [1, 2], 0).players.every((p) => !p.echo)).toBe(true);
   });
 });
 
@@ -738,13 +767,14 @@ describe('landing Sweep and Settle', () => {
   it('lands own Sweeps and Settles first, then the rows, then Spikes and Tilts, each in fired order', () => {
     const round: Round = {
       seed,
+      startsAt: 0,
       players: [
         player(1, { aim: 2 }),
         player(2, { aim: 1, incoming: 1, incomingCharges: ['settle', 'spike', 'sweep'] }),
       ],
     };
     const draws = [4, 7];
-    const outcome = accepted(lockForSeat(round, 2, placementFor(round, 2), () => draws.shift() ?? 0));
+    const outcome = accepted(place(round, 2, placementFor(round, 2), () => draws.shift() ?? 0));
     expect(outcome.effects).toEqual([
       { kind: 'settle' },
       { kind: 'sweep' },
@@ -757,9 +787,10 @@ describe('landing Sweep and Settle', () => {
   it('makes room with a Sweep before the rows land, so it can save a tall stack', () => {
     const round: Round = {
       seed,
+      startsAt: 0,
       players: [player(1, { aim: 2 }), player(2, { aim: 1, incoming: 2, incomingCharges: ['sweep'] })],
     };
-    const { effects } = accepted(lockForSeat(round, 2, placementFor(round, 2), (): number => 0));
+    const { effects } = accepted(place(round, 2, placementFor(round, 2), (): number => 0));
     const tall = stackWithGap(BOARD_HEIGHT - 1, 0);
     expect(applyEffects(tall, effects).overflowed).toBe(false);
     expect(applyEffects(tall, [...effects].reverse()).overflowed).toBe(true);
@@ -770,8 +801,12 @@ describe('landing Sweep and Settle', () => {
       name: pieceAt(seed, 0),
       ...(dropAtSpawn(createBoard(), seed, 0) ?? { rotation: 0, row: 0, col: 0 }),
     });
-    const round: Round = { seed, players: [player(1, { aim: 2 }), player(2, { aim: 1, incomingCharges: ['sweep'] })] };
-    const outcome = accepted(lockForSeat(round, 2, placementFor(round, 2), NO_GAP));
+    const round: Round = {
+      seed,
+      startsAt: 0,
+      players: [player(1, { aim: 2 }), player(2, { aim: 1, incomingCharges: ['sweep'] })],
+    };
+    const outcome = accepted(place(round, 2, placementFor(round, 2), NO_GAP));
     expect(outcome.effects).toEqual([{ kind: 'sweep' }]);
     expect(outcome.board).toEqual(sweepRows(own.board));
     expect(outcome.linesCleared).toBe(0);
@@ -783,15 +818,19 @@ describe('landing Sweep and Settle', () => {
       name: pieceAt(seed, 0),
       ...(dropAtSpawn(createBoard(), seed, 0) ?? { rotation: 0, row: 0, col: 0 }),
     });
-    const round: Round = { seed, players: [player(1, { aim: 2 }), player(2, { aim: 1, incomingCharges: ['settle'] })] };
-    const outcome = accepted(lockForSeat(round, 2, placementFor(round, 2), NO_GAP));
+    const round: Round = {
+      seed,
+      startsAt: 0,
+      players: [player(1, { aim: 2 }), player(2, { aim: 1, incomingCharges: ['settle'] })],
+    };
+    const outcome = accepted(place(round, 2, placementFor(round, 2), NO_GAP));
     expect(outcome.board).toEqual(settleStack(own.board));
     expect(outcome.board).toEqual(applyEffects(own.board, outcome.effects).board);
   });
 });
 
 describe('cycleBankInRound', () => {
-  const armed = (bank: readonly ChargeKind[]): Round => ({ seed: SEED, players: [player(1, { bank })] });
+  const armed = (bank: readonly ChargeKind[]): Round => ({ seed: SEED, startsAt: 0, players: [player(1, { bank })] });
 
   it('moves the front charge to the back', () => {
     expect(playerOf(cycleBankInRound(armed(['rubble', 'spike', 'tilt']), 1), 1).bank).toEqual([
@@ -812,7 +851,7 @@ describe('cycleBankInRound', () => {
 
 describe('removeFromRound', () => {
   it('moves the aim on for everyone who aimed at the player, and leaves other aims alone', () => {
-    const round = newRound(SEED, [1, 2, 3, 4]);
+    const round = newRound(SEED, [1, 2, 3, 4], 0);
     const next = removeFromRound(round, 2);
     expect(next.players.map((candidate) => [candidate.seat, candidate.aim])).toEqual([
       [1, 3],
@@ -822,14 +861,14 @@ describe('removeFromRound', () => {
   });
 
   it('leaves the last player with no aim', () => {
-    expect(removeFromRound(newRound(SEED, [1, 2]), 2).players).toEqual([
+    expect(removeFromRound(newRound(SEED, [1, 2], 0), 2).players).toEqual([
       expect.objectContaining({ seat: 1, aim: null }),
     ]);
   });
 });
 
 describe('setAim', () => {
-  const round = newRound(SEED, [1, 2, 4]);
+  const round = newRound(SEED, [1, 2, 4], 0);
 
   it('aims at another player in the round', () => {
     expect(playerOf(setAim(round, 1, 4), 1).aim).toBe(4);
@@ -842,5 +881,78 @@ describe('setAim', () => {
     ['the seat already aimed at', 1, 2],
   ] as const)('returns the same round for %s', (_, seat, target) => {
     expect(setAim(round, seat, target)).toBe(round);
+  });
+});
+
+describe('lockForSeat', () => {
+  const START = 50_000;
+
+  it('refuses a lock during the countdown as tooSoon, with the server board and piece', () => {
+    const round = newRound(SEED, [1, 2], START);
+    expect(lockForSeat(round, 1, placementFor(round, 1), NO_GAP, START - 1)).toEqual({
+      type: 'rejected',
+      reason: 'tooSoon',
+      pieceIndex: 0,
+      board: createBoard(),
+    });
+  });
+
+  it('refuses a lock within the time floor of its spawn, and takes one at the floor', () => {
+    const round = newRound(SEED, [1, 2], START);
+    expect(lockForSeat(round, 1, placementFor(round, 1), NO_GAP, START + MIN_PIECE_MS - 1)).toMatchObject({
+      type: 'rejected',
+      reason: 'tooSoon',
+    });
+    const first = accepted(lockForSeat(round, 1, placementFor(round, 1), NO_GAP, START + MIN_PIECE_MS));
+    // The next piece spawned when the lock was taken: its floor runs from there.
+    const second = placementFor(first.round, 1);
+    const at = START + 2 * MIN_PIECE_MS;
+    expect(lockForSeat(first.round, 1, second, NO_GAP, at - 1)).toMatchObject({ type: 'rejected', reason: 'tooSoon' });
+    expect(lockForSeat(first.round, 1, second, NO_GAP, at)).toMatchObject({ type: 'accepted', pieceIndex: 1 });
+  });
+
+  it('says notInRound before anything about time', () => {
+    expect(lockForSeat(newRound(SEED, [1, 2], START), 3, placementFor(newRound(SEED, [1], 0), 1), NO_GAP, 0)).toEqual({
+      type: 'notInRound',
+    });
+  });
+});
+
+describe('lock deadlines', () => {
+  it('runs a whole fall at the gravity for the lines cleared, plus the grace, from the spawn', () => {
+    expect(lockDeadline(player(1, { spawnedAt: 10_000 }))).toBe(10_000 + 22 * 1000 + LOCK_GRACE_MS);
+    expect(lockDeadline(player(1, { spawnedAt: 10_000, linesCleared: 10 }))).toBe(10_000 + 22 * 800 + LOCK_GRACE_MS);
+    expect(lockDeadline(player(1, { spawnedAt: 0, linesCleared: 500 }))).toBe(22 * 100 + LOCK_GRACE_MS);
+  });
+
+  it('counts the lines each lock clears, as the page does, and spawns the next piece at the lock', () => {
+    const solid = { kind: 'rubble' } as const;
+    const seed = seedStartingWith('I');
+    const well = createBoard().map((row, index) =>
+      index >= 16 ? row.map((_, col) => (col === 0 ? null : solid)) : row,
+    );
+    const round: Round = { seed, startsAt: 0, players: [player(1, { board: well, aim: null, linesCleared: 3 })] };
+    const outcome = accepted(placeForSeat(round, 1, verticalI(well, 0), NO_GAP, 7777));
+    expect(playerOf(outcome.round, 1)).toMatchObject({ linesCleared: 7, spawnedAt: 7777 });
+  });
+
+  it('respawns a piece at the later of now and the end of the countdown', () => {
+    const round = newRound(SEED, [1, 2], 5000);
+    expect(playerOf(respawn(round, 1, 9000), 1).spawnedAt).toBe(9000);
+    expect(playerOf(respawn(round, 2, 1000), 2).spawnedAt).toBe(5000);
+    expect(playerOf(respawn(round, 1, 9000), 2).spawnedAt).toBe(5000);
+  });
+});
+
+describe('forcedPlacement', () => {
+  it('hard-drops the next piece from where it spawns, and places it', () => {
+    const round = newRound(SEED, [1, 2], 0);
+    const placement = forcedPlacement(round, 1);
+    expect(placement).toEqual(dropAtSpawn(createBoard(), SEED, 0));
+    expect(placement && place(round, 1, placement, NO_GAP)).toMatchObject({ type: 'accepted', pieceIndex: 0 });
+  });
+
+  it('is null for a seat not in the round', () => {
+    expect(forcedPlacement(newRound(SEED, [1, 2], 0), 3)).toBeNull();
   });
 });

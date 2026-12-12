@@ -46,6 +46,7 @@ const player = (seat: Seat, name: string, fields: Partial<PlayerSummary> = {}): 
   ready: false,
   tally: 0,
   inRound: false,
+  connected: true,
   ...fields,
 });
 

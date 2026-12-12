@@ -1,18 +1,40 @@
+import { encodeMessage, type ErrorCode } from '../../../rubble-rumble/src/protocol/messages';
 import { drawRoomCode } from '../../../rubble-rumble/src/protocol/roomCode';
 import { ROOM_CODE_HEADER, ROOM_INTENT_HEADER, type RoomIntent, type RoomObject } from './RoomObject';
+import type { GateIntent, IpGate } from './gate/IpGate';
 import { isAllowedOrigin } from './room/origin';
 import { routeOf } from './room/route';
 
+export { IpGate } from './gate/IpGate';
 export { RoomObject } from './RoomObject';
 
 export interface Env {
   readonly ROOMS: DurableObjectNamespace<RoomObject>;
+  readonly GATES: DurableObjectNamespace<IpGate>;
   /** Comma-separated origins the page may connect from. */
   readonly ALLOWED_ORIGINS: string;
 }
 
 /** How many fresh codes to try when the drawn one already has a live room. */
 const CREATE_ATTEMPTS = 8;
+
+const POLICY_VIOLATION = 1008;
+const NORMAL_CLOSURE = 1000;
+
+/** The client IP, or `local` when there is no such header (`wrangler dev`). */
+const clientIp = (request: Request): string => request.headers.get('CF-Connecting-IP') ?? 'local';
+
+/**
+ * Answers the upgrade with a real socket that says why it was refused and closes, so the page can
+ * show the text instead of a bare HTTP failure.
+ */
+function refuse(code: ErrorCode, closeCode: number): Response {
+  const { 0: client, 1: server } = new WebSocketPair();
+  server.accept();
+  server.send(encodeMessage({ type: 'error', code }));
+  server.close(closeCode);
+  return new Response(null, { status: 101, webSocket: client });
+}
 
 const status = (code: number): Response => new Response(null, { status: code });
 
@@ -23,6 +45,12 @@ function forward(env: Env, request: Request, code: string, intent: RoomIntent): 
   headers.set(ROOM_CODE_HEADER, code);
   headers.set(ROOM_INTENT_HEADER, intent);
   return env.ROOMS.getByName(code).fetch(new Request(request, { headers }));
+}
+
+/** A join that reached no room counts against the IP's failed joins, then the page is told. */
+async function roomNotFound(gate: DurableObjectStub<IpGate>): Promise<Response> {
+  await gate.recordFailedJoin();
+  return refuse('roomNotFound', NORMAL_CLOSURE);
 }
 
 async function createRoom(env: Env, request: Request): Promise<Response> {
@@ -47,6 +75,15 @@ export default {
     if (!isAllowedOrigin(request.headers.get('Origin'), env.ALLOWED_ORIGINS)) {
       return status(403);
     }
-    return route.kind === 'create' ? createRoom(env, request) : forward(env, request, route.code, 'join');
+    const intent: GateIntent = route.kind === 'create' ? 'create' : 'join';
+    const gate = env.GATES.getByName(clientIp(request));
+    if (!(await gate.admit(intent))) {
+      return refuse('rateLimited', POLICY_VIOLATION);
+    }
+    if (route.kind === 'create') {
+      return createRoom(env, request);
+    }
+    const response = await forward(env, request, route.code, 'join');
+    return response.status === 404 ? roomNotFound(gate) : response;
   },
 } satisfies ExportedHandler<Env>;

@@ -17,6 +17,7 @@ const ERROR_TEXT: Readonly<Record<ErrorCode, string>> = {
   roomFull: `That room is full: ${MAX_SEATS} players is the most.`,
   notHost: 'Only the host can start a round.',
   cannotStart: 'The round cannot start yet: it needs 2 players, all ready.',
+  rateLimited: 'Too many tries from here. Wait a few minutes, then try again.',
 };
 
 export const errorText = (code: ErrorCode): string => ERROR_TEXT[code];

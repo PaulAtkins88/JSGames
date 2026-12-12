@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOARD_HEIGHT, BOARD_WIDTH, createBoard } from '../rules/cells';
-import { BANK_SIZE, MAX_CHARGES_PER_LOCK, MAX_INCOMING_CHARGES } from '../rules/charges';
+import { BANK_SIZE, LANDING_CHARGES, MAX_CHARGES_PER_LOCK, MAX_INCOMING_CHARGES } from '../rules/charges';
 import { MAX_INCOMING_ROWS } from '../rules/rubble';
 import { encodeBoard } from './boardRows';
 import {
@@ -19,6 +19,7 @@ import {
 } from './messages';
 
 const json = (value: object): string => JSON.stringify(value);
+const TOKEN = 'abcdefghijklmnopqrstu_';
 const create = (fields: object = {}): string =>
   json({ type: 'createRoom', protocolVersion: PROTOCOL_VERSION, playerName: 'Paul', ...fields });
 
@@ -38,7 +39,13 @@ describe('decodeClientMessage', () => {
     });
   });
 
+  it('reads rejoinRoom with a token', () => {
+    const message = { type: 'rejoinRoom', protocolVersion: PROTOCOL_VERSION, roomCode: 'AB2Z', reconnectToken: TOKEN };
+    expect(decodeClientMessage(json(message))).toEqual({ ok: true, message });
+  });
+
   it.each([
+    { type: 'leave' },
     { type: 'setReady', ready: true },
     { type: 'startRound' },
     { type: 'lock', pieceIndex: 0, rotation: 3, row: 18, col: -1 },
@@ -87,6 +94,18 @@ describe('decodeClientMessage', () => {
     ['a fireCharge at the wall', json({ type: 'fireCharge', at: 'wall' })],
     ['a fireCharge without a target', json({ type: 'fireCharge' })],
     ['a lock with a fractional row', json({ type: 'lock', pieceIndex: 0, rotation: 0, row: 1.5, col: 0 })],
+    [
+      'a rejoinRoom with a short token',
+      json({ type: 'rejoinRoom', protocolVersion: PROTOCOL_VERSION, roomCode: 'AB2Z', reconnectToken: 'abc' }),
+    ],
+    [
+      'a rejoinRoom with a padded token',
+      json({ type: 'rejoinRoom', protocolVersion: PROTOCOL_VERSION, roomCode: 'AB2Z', reconnectToken: `${TOKEN}=` }),
+    ],
+    [
+      'a rejoinRoom without a code',
+      json({ type: 'rejoinRoom', protocolVersion: PROTOCOL_VERSION, reconnectToken: TOKEN }),
+    ],
   ])('gives invalidMessage for %s', (_, text) => {
     expect(decodeClientMessage(text)).toEqual({ ok: false, code: 'invalidMessage' });
   });
@@ -94,15 +113,15 @@ describe('decodeClientMessage', () => {
 
 describe('decodeServerMessage', () => {
   const messages: readonly ServerMessage[] = [
-    { type: 'welcome', roomCode: 'AB2Z', seat: 1 },
+    { type: 'welcome', roomCode: 'AB2Z', seat: 1, reconnectToken: TOKEN },
     {
       type: 'roomState',
       roomCode: 'AB2Z',
       hostSeat: 1,
       phase: 'lobby',
       players: [
-        { seat: 1, name: 'Paul', ready: true, tally: 2, inRound: false },
-        { seat: 2, name: 'Sam', ready: false, tally: 0, inRound: false },
+        { seat: 1, name: 'Paul', ready: true, tally: 2, inRound: false, connected: true },
+        { seat: 2, name: 'Sam', ready: false, tally: 0, inRound: false, connected: false },
       ],
     },
     { type: 'roundStarting', seed: 0xffff_ffff, countdownMs: 3000 },
@@ -134,6 +153,33 @@ describe('decodeServerMessage', () => {
       ],
     },
     { type: 'lockRejected', pieceIndex: 5, reason: 'unreachable', board: encodeBoard(createBoard()) },
+    { type: 'lockRejected', pieceIndex: 0, reason: 'tooSoon', board: encodeBoard(createBoard()) },
+    {
+      type: 'forcedLock',
+      pieceIndex: 7,
+      rotation: 0,
+      row: 18,
+      col: 3,
+      linesCleared: 1,
+      effects: [{ kind: 'rubbleRows', gapColumns: [4] }],
+    },
+    { type: 'roundSnapshot', seed: 12, startsInMs: 1500, own: null },
+    {
+      type: 'roundSnapshot',
+      seed: 12,
+      startsInMs: 0,
+      own: {
+        pieceIndex: 30,
+        linesCleared: 41,
+        board: encodeBoard(createBoard()),
+        bank: ['echo', 'leech'],
+        incoming: 3,
+        incomingCharges: ['spike', 'sweep'],
+        echo: true,
+        aim: 4,
+      },
+    },
+    { type: 'error', code: 'rateLimited' },
     { type: 'boardChanged', seat: 2, board: encodeBoard(createBoard()) },
     { type: 'roundOver', winner: 1 },
     { type: 'roundOver', winner: null },
@@ -153,7 +199,7 @@ describe('decodeServerMessage', () => {
       roomCode: 'AB2Z',
       hostSeat: 1,
       phase: 'playing',
-      players: SEATS.map((seat) => ({ seat, name, ready: false, tally: 999_999, inRound: false })),
+      players: SEATS.map((seat) => ({ seat, name, ready: false, tally: 999_999, inRound: false, connected: false })),
     };
     expect(message.players).toHaveLength(MAX_SEATS);
     expect(encodeMessage(message).length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
@@ -228,8 +274,8 @@ describe('decodeServerMessage', () => {
     ).toBeNull();
   });
 
-  it('is on protocol version 3', () => {
-    expect(PROTOCOL_VERSION).toBe(3);
+  it('is on protocol version 4', () => {
+    expect(PROTOCOL_VERSION).toBe(4);
   });
 
   it('reads the sweep and settle effects, and refuses an unknown one', () => {
@@ -274,6 +320,50 @@ describe('decodeServerMessage', () => {
     expect(MAX_CHARGES_PER_LOCK).toBe(10);
     expect(encodeMessage(message).length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
     expect(decodeServerMessage(encodeMessage(message))).toEqual(message);
+  });
+
+  it('fits the largest forcedLock and roundSnapshot in the size limit', () => {
+    const forced: ServerMessage = {
+      type: 'forcedLock',
+      pieceIndex: 99_999,
+      rotation: 3,
+      row: -2,
+      col: -2,
+      linesCleared: BOARD_HEIGHT,
+      effects: [
+        {
+          kind: 'chargesPlaced',
+          charges: Array.from({ length: MAX_CHARGES_PER_LOCK }, () => ({ row: 19, col: 9, charge: 'settle' as const })),
+        },
+        { kind: 'rubbleRows', gapColumns: Array.from({ length: BOARD_HEIGHT }, () => 9) },
+        ...Array.from({ length: MAX_INCOMING_CHARGES }, () => ({ kind: 'tilt' as const, direction: -1 as const })),
+      ],
+    };
+    const fullRow = 'abcdefghxZ';
+    const snapshot: ServerMessage = {
+      type: 'roundSnapshot',
+      seed: 0xffff_ffff,
+      startsInMs: 3000,
+      own: {
+        pieceIndex: 99_999,
+        linesCleared: 99_999,
+        board: Array.from({ length: BOARD_HEIGHT }, () => fullRow),
+        bank: Array.from({ length: BANK_SIZE }, () => 'shield' as const),
+        incoming: MAX_INCOMING_ROWS,
+        incomingCharges: Array.from({ length: MAX_INCOMING_CHARGES }, () => LANDING_CHARGES[0]),
+        echo: false,
+        aim: 6,
+      },
+    };
+    for (const message of [forced, snapshot]) {
+      expect(encodeMessage(message).length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
+      expect(decodeServerMessage(encodeMessage(message))).toEqual(message);
+    }
+  });
+
+  it('refuses a welcome without a token and a snapshot past the countdown', () => {
+    expect(decodeServerMessage(json({ type: 'welcome', roomCode: 'AB2Z', seat: 1 }))).toBeNull();
+    expect(decodeServerMessage(json({ type: 'roundSnapshot', seed: 1, startsInMs: 3001, own: null }))).toBeNull();
   });
 
   it('bounds aimChanged and incoming', () => {

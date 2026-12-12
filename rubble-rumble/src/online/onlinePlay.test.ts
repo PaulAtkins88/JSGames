@@ -23,6 +23,7 @@ const player = (seat: Seat, inRound: boolean): PlayerSummary => ({
   ready: false,
   tally: 0,
   inRound,
+  connected: true,
 });
 
 describe('lockMessage', () => {

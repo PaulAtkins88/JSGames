@@ -28,7 +28,7 @@ describe('countdownLabel', () => {
 });
 
 describe('roundOverHeading', () => {
-  const players = [{ seat: 1, name: 'Ann', ready: false, tally: 0, inRound: false }] as const;
+  const players = [{ seat: 1, name: 'Ann', ready: false, tally: 0, inRound: false, connected: true }] as const;
 
   it('names the winner', () => {
     expect(roundOverHeading(1, 1, players)).toBe('You win the round!');
