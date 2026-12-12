@@ -1,7 +1,8 @@
 /** The pure decisions of an online round: what to send after a lock, and what each reply changes. */
 
-import type { BoardEffect, ClientMessage, PlayerSummary, Seat } from '../protocol/messages';
-import { landEffects, spawnNext, type PlayerRound } from '../playerRound';
+import type { BoardEffect, ClientMessage, PlayerSummary, Seat, ServerMessage } from '../protocol/messages';
+import { decodeBoard } from '../protocol/boardRows';
+import { forceLock, landEffects, resync, spawnNext, startRound, type PlayerRound } from '../playerRound';
 import { nextAim } from '../rules/aim';
 import type { ChargeKind } from '../rules/cells';
 import { worksWhenFired } from '../rules/charges';
@@ -32,6 +33,35 @@ export function afterLockAccepted(
     return round;
   }
   return spawnNext(landEffects(round, effects));
+}
+
+export type ForcedLockMessage = Extract<ServerMessage, { type: 'forcedLock' }>;
+
+/**
+ * The room server's lock deadline passed and it locked the falling piece where it spawned: lock
+ * that placement here, land the effects and spawn the next piece, as after `lockAccepted`. A
+ * message for any piece other than the one falling changes nothing.
+ */
+export function afterForcedLock(round: PlayerRound, message: ForcedLockMessage): PlayerRound {
+  const locked = forceLock(round, message.pieceIndex, message);
+  return locked === round ? round : afterLockAccepted(locked, message.pieceIndex, message.effects);
+}
+
+export type RoundSnapshotMessage = Extract<ServerMessage, { type: 'roundSnapshot' }>;
+
+/**
+ * This player's round rebuilt from the room server's snapshot (a rejoin during a round): the
+ * board, the piece it expects next at the top and the line count that sets gravity. Null when the
+ * player is not in the round: they watch. The bank, incoming, echo and aim are shown from the
+ * snapshot by the board.
+ */
+export function roundFromSnapshot(snapshot: RoundSnapshotMessage): PlayerRound | null {
+  const { own } = snapshot;
+  if (own === null) {
+    return null;
+  }
+  const rebuilt = resync(startRound(snapshot.seed), decodeBoard(own.board), own.pieceIndex);
+  return { ...rebuilt, linesCleared: own.linesCleared };
 }
 
 /** The room server is the truth about who is in the round: out there means out here. */

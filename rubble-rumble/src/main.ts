@@ -22,13 +22,16 @@ import {
 import { BankView, IncomingChargesView } from './online/bankView';
 import { MiniBoards } from './online/miniBoards';
 import {
+  afterForcedLock,
   afterLockAccepted,
   applyRoomVerdict,
   bankCommand,
   isInRound,
   lockMessage,
   opponentsInRound,
+  roundFromSnapshot,
   type BankCommand,
+  type RoundSnapshotMessage,
   seatAim,
   tabAim,
 } from './online/onlinePlay';
@@ -40,9 +43,11 @@ import {
   KNOCKED_OUT_HEADING,
   LEECH_MISSED_TEXT,
   NEXT_ROUND_TEXT,
+  RECONNECTING_ROUND_TEXT,
   RESYNC_TEXT,
   ROUND_ENDED_HEADING,
   roundOverHeading,
+  WATCHING_JOIN_TEXT,
   WATCHING_TEXT,
 } from './online/roundText';
 
@@ -105,6 +110,8 @@ let bank: readonly ChargeKind[] = [];
 let online: RoomSession | null = null;
 /** True from `roundStarting` until the room state that names who is in the round. */
 let awaitingPlayers = false;
+/** True while this page watches a round it is not in (it joined late, or rejoined after being knocked out). */
+let watching = false;
 /**
  * Where Tab moves on from: the aim this player last asked for, or the one the room server last said,
  * whichever came later. Quick Tabs then move on from a request whose reply is still on its way. The
@@ -202,6 +209,7 @@ function sendAim(seat: Seat): void {
 /** Clears what an online round left on the board: the overlay, countdown, status, meter and mini boards. */
 function clearRoundExtras(): void {
   window.clearTimeout(goTimer);
+  watching = false;
   showAim(null);
   showIncoming(0);
   setBankShown(false);
@@ -214,10 +222,10 @@ function clearRoundExtras(): void {
 // #endregion
 
 // #region game flow
-function setRound(next: PlayerRound): void {
+function setRound(next: PlayerRound | null): void {
   round = next;
   showLines();
-  if (next.state.kind === 'knockedOut' && phase !== 'over') {
+  if (next?.state.kind === 'knockedOut' && phase !== 'over') {
     // Out of the round: the server sends no more aim or incoming, and any rows waiting have landed.
     showAim(null);
     showIncoming(0);
@@ -323,9 +331,58 @@ function followRoom(players: readonly PlayerSummary[], mySeat: Seat | null): voi
     awaitingPlayers = false;
   }
   miniBoards.markOut(players);
+  if (watching) {
+    miniBoards.stopAiming();
+  }
   if (round) {
     setRound(applyRoomVerdict(round, isInRound(players, mySeat)));
   }
+}
+
+/**
+ * `roundSnapshot`: this page joined a round already on, or rejoined it after a drop. It shows every
+ * board in the round (the `boardChanged` messages that follow fill them in). A player still in the
+ * round plays on from the server's state once the countdown it names is over; anyone else watches.
+ */
+function beginFromSnapshot(session: RoomSession, snapshot: RoundSnapshotMessage): void {
+  clearRoundExtras();
+  online = session;
+  mode = 'online';
+  awaitingPlayers = false;
+  incomingMeter.hidden = false;
+  setBankShown(true);
+  if (document.activeElement instanceof HTMLButtonElement) {
+    document.activeElement.blur();
+  }
+  const players = session.room?.players ?? [];
+  miniBoards.show(opponentsInRound(players, session.seat));
+  miniBoards.markOut(players);
+
+  const own = snapshot.own;
+  const rebuilt = roundFromSnapshot(snapshot);
+  accumulatedTime = 0;
+  if (own === null || rebuilt === null) {
+    // Watching: no round of our own, so the main board stays empty and takes no input.
+    watching = true;
+    setBankShown(false);
+    incomingMeter.hidden = true;
+    miniBoards.stopAiming();
+    phase = 'over';
+    setRound(null);
+    say(WATCHING_JOIN_TEXT);
+    syncButtons();
+    return;
+  }
+  showBank(own.bank);
+  showEcho(own.echo);
+  showIncoming(own.incoming, own.incomingCharges);
+  showAim(own.aim);
+  phase = snapshot.startsInMs > 0 ? 'countdown' : 'running';
+  countdownEndsAt = performance.now() + snapshot.startsInMs;
+  showCountdown(snapshot.startsInMs > 0 ? countdownLabel(snapshot.startsInMs) : '');
+  setRound(rebuilt);
+  syncButtons();
+  startLoop();
 }
 
 function endOnlineRound(heading: string): void {
@@ -345,6 +402,8 @@ function endOnlineRound(heading: string): void {
 function onRoundMessage(message: RoundMessage, session: RoomSession): void {
   if (message.type === 'roundStarting') {
     beginOnlineRound(session, message.seed, message.countdownMs);
+  } else if (message.type === 'roundSnapshot') {
+    beginFromSnapshot(session, message);
   } else if (online === session) {
     switch (message.type) {
       case 'roomState':
@@ -358,6 +417,13 @@ function onRoundMessage(message: RoundMessage, session: RoomSession): void {
       case 'lockAccepted':
         if (round) {
           setRound(afterLockAccepted(round, message.pieceIndex, message.effects));
+        }
+        break;
+      case 'forcedLock':
+        if (round) {
+          setRound(afterForcedLock(round, message));
+          // The next piece gets a full gravity interval, as after a hard drop.
+          accumulatedTime = 0;
         }
         break;
       case 'lockRejected':
@@ -387,9 +453,21 @@ function onRoundMessage(message: RoundMessage, session: RoomSession): void {
       case 'roundOver':
         endOnlineRound(roundOverHeading(message.winner, session.seat, session.room?.players ?? []));
         break;
+      default:
+        // Every other round message is handled above: a new one fails to compile here.
+        message satisfies never;
     }
   }
   render();
+}
+
+/** The connection dropped (the page is rejoining) or the room is back. The round carries on in the meantime. */
+function onConnection(state: 'reconnecting' | 'connected'): void {
+  if (state === 'reconnecting') {
+    say(RECONNECTING_ROUND_TEXT);
+  } else if (roundStatus.textContent === RECONNECTING_ROUND_TEXT) {
+    say('');
+  }
 }
 
 /** Leaving the room (or losing it) ends online play: the board goes back to solo idle. A solo round carries on. */
@@ -608,7 +686,8 @@ for (const key of document.querySelectorAll<HTMLButtonElement>('.rubble__key')) 
 }
 
 // A hidden tab pauses a solo round. An online round does not pause, but a hidden tab stops
-// requestAnimationFrame, so the piece waits until the tab is back (lock deadlines come in #27).
+// requestAnimationFrame, so the piece waits until the room server's lock deadline locks it
+// (`forcedLock`) or the tab is back.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && phase === 'running' && online === null) {
     togglePause();
@@ -618,4 +697,4 @@ document.addEventListener('visibilitychange', () => {
 
 syncButtons();
 render();
-startLobby({ onRoundMessage, onLeaveRoom });
+startLobby({ onRoundMessage, onConnection, onLeaveRoom });

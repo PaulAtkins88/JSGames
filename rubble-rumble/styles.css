@@ -327,6 +327,7 @@
 }
 
 .rubble__mini-aim,
+.rubble__mini-away,
 .rubble__mini-out {
   display: none;
   font: 400 0.6rem var(--pixel);
@@ -339,8 +340,13 @@
   color: var(--yellow);
 }
 
-.rubble__mini--out .rubble__mini-out {
+.rubble__mini--out .rubble__mini-out,
+.rubble__mini--away .rubble__mini-away {
   display: inline;
+}
+
+.rubble__mini--away .rubble__mini-screen {
+  opacity: 0.6;
 }
 
 .rubble__mini--out .rubble__mini-screen {

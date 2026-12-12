@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clears your bottom 2 rows, Settle drops every block to the floor of its column and Shield clears
   your incoming. Each has its own icon, and the bank shows "Echo ready" while an Echo waits. Your
   own Sweep and Settle land before incoming rubble, and a Leech at an empty bank stays in yours.
+- Rubble Rumble reconnects: if your connection drops, the page rejoins the room by itself, and a reload or
+  a restored tab takes your seat back. You have 30 seconds in a round (then you are knocked out but keep
+  your seat and wins) and 2 minutes in the lobby. Players who dropped show as reconnecting, and a round
+  can start without them. If the host drops, the next connected seat becomes host. Leave room frees your
+  seat at once.
+- Rubble Rumble late joiners: join a room mid-round and you watch every board until the next round.
+- Rubble Rumble limits: the room server now closes sockets that send too much, too fast or nothing, locks
+  a piece that waited too long (a hidden tab, say) where it spawned, and refuses locks sooner than a
+  person could play them.
 - Catalogue links to Pro Court Squash 3D, Neon Doom Pit and Paperclips, which open in a new tab.
 - Tag filters (Arcade, Puzzle, 3D, Multiplayer, Idle) on the catalogue.
 - Snake: WASD keys, swipe controls on phones and turning corner sprites.

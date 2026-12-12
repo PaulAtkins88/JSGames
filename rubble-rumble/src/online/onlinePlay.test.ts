@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { PlayerSummary, Seat } from '../protocol/messages';
 import { pieceAt } from '../rules/bag';
 import { applyAction, fallingPiece, ghostPiece, startRound } from '../playerRound';
+import { encodeBoard } from '../protocol/boardRows';
 import {
+  afterForcedLock,
   afterLockAccepted,
   applyRoomVerdict,
   bankCommand,
   isInRound,
   lockMessage,
   opponentsInRound,
+  roundFromSnapshot,
   seatAim,
   tabAim,
 } from './onlinePlay';
@@ -75,6 +78,92 @@ describe('afterLockAccepted', () => {
     expect(afterLockAccepted(locked, 3, [{ kind: 'rubbleRows', gapColumns: [0] }])).toBe(locked);
     const falling = startRound(SEED);
     expect(afterLockAccepted(falling, 0, [])).toBe(falling);
+  });
+});
+
+describe('afterForcedLock', () => {
+  const forced = (round: ReturnType<typeof startRound>, pieceIndex = 0) => {
+    const landed = ghostPiece(round);
+    if (landed === null) {
+      throw new Error('no ghost');
+    }
+    return {
+      type: 'forcedLock' as const,
+      pieceIndex,
+      rotation: landed.rotation,
+      row: landed.row,
+      col: landed.col,
+      linesCleared: 0,
+      effects: [],
+    };
+  };
+
+  it('locks the server placement and spawns the next piece', () => {
+    const round = startRound(SEED);
+    const next = afterForcedLock(round, forced(round));
+    expect(next.pieceIndex).toBe(1);
+    expect(fallingPiece(next)?.name).toBe(pieceAt(SEED, 1));
+    // The same board as a hard drop of the piece the page was already falling.
+    expect(next.board).toEqual(applyAction(round, 'hardDrop').board);
+  });
+
+  it('locks the placement given, not where the page has moved the piece', () => {
+    const round = startRound(SEED);
+    const moved = applyAction(applyAction(round, 'left'), 'left');
+    const next = afterForcedLock(moved, forced(round));
+    expect(next.board).toEqual(applyAction(round, 'hardDrop').board);
+  });
+
+  it('lands the effects before the next piece', () => {
+    const round = startRound(SEED);
+    const next = afterForcedLock(round, { ...forced(round), effects: [{ kind: 'rubbleRows', gapColumns: [4] }] });
+    expect(next.board[BOARD_HEIGHT - 1]?.[3]).toEqual({ kind: 'rubble' });
+    expect(next.board[BOARD_HEIGHT - 1]?.[4]).toBeNull();
+  });
+
+  it('changes nothing for another piece, a piece already locked or a knocked-out round', () => {
+    const round = startRound(SEED);
+    expect(afterForcedLock(round, forced(round, 5))).toBe(round);
+    const locked = applyAction(round, 'hardDrop');
+    expect(afterForcedLock(locked, forced(round))).toBe(locked);
+    const out = { ...round, state: { kind: 'knockedOut' as const } };
+    expect(afterForcedLock(out, forced(round))).toBe(out);
+  });
+});
+
+describe('roundFromSnapshot', () => {
+  const board = createBoard().map((cells, r) =>
+    r === BOARD_HEIGHT - 1 ? cells.map(() => ({ kind: 'rubble' as const })) : cells,
+  );
+  const snapshot = (own: ReturnType<typeof ownRound> | null) => ({
+    type: 'roundSnapshot' as const,
+    seed: SEED,
+    startsInMs: 0,
+    own,
+  });
+  const ownRound = () => ({
+    pieceIndex: 7,
+    linesCleared: 12,
+    board: encodeBoard(board),
+    bank: [],
+    incoming: 0,
+    incomingCharges: [],
+    echo: false,
+    aim: null,
+  });
+
+  it('rebuilds the board, the piece index and the line count, with the piece back at the top', () => {
+    const round = roundFromSnapshot(snapshot(ownRound()));
+    expect(round?.board).toEqual(board);
+    expect(round?.pieceIndex).toBe(7);
+    expect(round?.linesCleared).toBe(12);
+    expect(round?.seed).toBe(SEED);
+    expect(round && fallingPiece(round)?.name).toBe(pieceAt(SEED, 7));
+    expect(round && fallingPiece(round)?.row).toBe(0);
+  });
+
+  it('is null for a player who is not in the round: they watch', () => {
+    expect(roundFromSnapshot(snapshot(null))).toBeNull();
   });
 });
 

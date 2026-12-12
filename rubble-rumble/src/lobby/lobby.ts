@@ -8,13 +8,25 @@ import {
 } from '../protocol/messages';
 import { byId } from '../dom';
 import { ROOM_CODE_LENGTH } from '../protocol/roomCode';
-import { RoomSession, type RoomState, type RoundListener } from '../online/roomSession';
+import { RoomSession, type RoomEntry, type RoomState, type RoundListener } from '../online/roomSession';
+import { rejoinMessage, type LostReason } from '../online/reconnect';
 import {
+  clearSavedSeat,
+  loadSavedSeat,
+  saveSeat,
+  seatToResume,
+  type SavedSeat,
+  type SeatStorage,
+} from '../online/savedSeat';
+import {
+  RECONNECTING_TEXT,
   canStartRound,
   checkCode,
   checkName,
   errorText,
+  forgetsSeat,
   joinLink,
+  lostText,
   playerLabel,
   roomCodeFromSearch,
   startLine,
@@ -24,6 +36,15 @@ import { ROOM_SERVER_URL } from './serverUrl';
 const UNREACHABLE_TEXT = import.meta.env.DEV
   ? 'Could not reach the room server. Is npm run dev:rubble-server running?'
   : 'Could not reach the room server.';
+
+/** This tab's `sessionStorage`, or null when the browser refuses it. */
+function tabStorage(): SeatStorage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
 
 const NO_SERVER_TEXT = 'Online rooms are not open yet. You can still play solo.';
 
@@ -63,6 +84,7 @@ export function startLobby(round: RoundListener): void {
   nameInput.maxLength = MAX_PLAYER_NAME_LENGTH;
   codeInput.maxLength = ROOM_CODE_LENGTH;
 
+  const storage = tabStorage();
   let session: RoomSession | null = null;
 
   const say = (text: string): void => {
@@ -108,6 +130,12 @@ export function startLobby(round: RoundListener): void {
     roomView.hidden = false;
   };
 
+  const forgetSeat = (): void => {
+    if (storage !== null) {
+      clearSavedSeat(storage);
+    }
+  };
+
   const handleMessage = (from: RoomSession, message: ServerMessage): void => {
     // A session the player has already left may still deliver messages: ignore them.
     if (from !== session) {
@@ -115,16 +143,24 @@ export function startLobby(round: RoundListener): void {
     }
     switch (message.type) {
       case 'welcome':
+        // Every welcome brings a new token: keep the latest for a reload or a restored tab.
+        if (storage !== null) {
+          saveSeat(storage, { roomCode: message.roomCode, reconnectToken: message.reconnectToken });
+        }
         say('');
+        round.onConnection('connected');
         break;
       case 'roomState':
         showRoom(message, from.seat);
         round.onRoundMessage(message, from);
         break;
       case 'error':
-        say(errorText(message.code));
+        say(errorText(message.code, from.canRejoin));
         // The session closes itself after a closing error; the player is back at the form.
         if (isClosingError(message.code)) {
+          if (forgetsSeat(message.code)) {
+            forgetSeat();
+          }
           leaveRoom();
         }
         break;
@@ -133,12 +169,34 @@ export function startLobby(round: RoundListener): void {
     }
   };
 
-  const handleLost = (from: RoomSession): void => {
+  const handleReconnecting = (from: RoomSession): void => {
+    if (from === session) {
+      say(RECONNECTING_TEXT);
+      round.onConnection('reconnecting');
+    }
+  };
+
+  /** The session gave up. The saved seat stays, so a reload can still try (unless another tab took it). */
+  const handleLost = (from: RoomSession, reason: LostReason): void => {
     if (from !== session) {
       return;
     }
-    say(from.seat !== null ? 'Lost the connection to the room.' : UNREACHABLE_TEXT);
+    if (reason === 'replaced') {
+      forgetSeat();
+    }
+    say(reason === 'unreachable' ? UNREACHABLE_TEXT : lostText(reason));
     leaveRoom();
+  };
+
+  const open = (entry: RoomEntry): void => {
+    session?.close();
+    setConnecting(true);
+    const opened: RoomSession = new RoomSession(serverUrl, entry, {
+      onMessage: (message) => handleMessage(opened, message),
+      onReconnecting: () => handleReconnecting(opened),
+      onLost: (reason) => handleLost(opened, reason),
+    });
+    session = opened;
   };
 
   const connect = (path: string, build: (playerName: string) => ClientMessage): void => {
@@ -148,14 +206,15 @@ export function startLobby(round: RoundListener): void {
       nameInput.focus();
       return;
     }
-    session?.close();
-    setConnecting(true);
     say('Connecting...');
-    const opened: RoomSession = new RoomSession(`${serverUrl}/rooms/${path}`, build(name.name), {
-      onMessage: (message) => handleMessage(opened, message),
-      onLost: () => handleLost(opened),
-    });
-    session = opened;
+    open({ path, message: build(name.name) });
+  };
+
+  /** Takes a saved seat back, with the form out of the way until the room answers. */
+  const resume = (seat: SavedSeat): void => {
+    formView.hidden = true;
+    say(RECONNECTING_TEXT);
+    open({ path: seat.roomCode, message: rejoinMessage(seat.roomCode, seat.reconnectToken) });
   };
 
   createButton.addEventListener('click', () => {
@@ -202,7 +261,9 @@ export function startLobby(round: RoundListener): void {
   });
 
   leaveButton.addEventListener('click', () => {
-    session?.close();
+    // Frees the seat at once; closing alone would hold it for the grace time.
+    session?.leave();
+    forgetSeat();
     say('');
     leaveRoom();
     nameInput.focus();
@@ -211,6 +272,12 @@ export function startLobby(round: RoundListener): void {
   // Shown before the focus call below: a hidden element cannot take focus.
   section.hidden = false;
   const linkedCode = roomCodeFromSearch(window.location.search);
+  const saved = seatToResume(storage === null ? null : loadSavedSeat(storage), linkedCode);
+  if (saved !== null) {
+    resume(saved);
+    return;
+  }
+  forgetSeat();
   if (linkedCode !== null) {
     codeInput.value = linkedCode;
     nameInput.focus();

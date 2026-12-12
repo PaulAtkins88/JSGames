@@ -2,7 +2,7 @@ import type { PlayerSummary, Seat } from '../protocol/messages';
 import { BOARD_HEIGHT, BOARD_WIDTH, type Board } from '../rules/cells';
 import { context2d, drawBoard } from '../boardView';
 import { isInRound } from './onlinePlay';
-import { AIM_TAG, aimButtonLabel, miniBoardLabel } from './roundText';
+import { AIM_TAG, AWAY_TAG, aimButtonLabel, miniBoardLabel } from './roundText';
 
 const MINI_CELL_SIZE = 12;
 
@@ -55,14 +55,16 @@ export class MiniBoards {
     }
   }
 
-  /** Dims and labels "Out" the board of everyone no longer in the round. */
+  /** Dims and labels "Out" the board of everyone no longer in the round, and "Reconnecting" those who dropped. */
   markOut(players: readonly PlayerSummary[]): void {
     for (const [seat, mini] of this.#boards) {
       const out = !isInRound(players, seat);
+      const away = players.some((player) => player.seat === seat && !player.connected);
       mini.item.classList.toggle('rubble__mini--out', out);
+      mini.item.classList.toggle('rubble__mini--away', away && !out);
       mini.button.disabled = out;
       mini.button.setAttribute('aria-label', aimButtonLabel(mini.name, out));
-      mini.canvas.setAttribute('aria-label', miniBoardLabel(mini.name, out));
+      mini.canvas.setAttribute('aria-label', miniBoardLabel(mini.name, out, away));
     }
   }
 
@@ -107,6 +109,12 @@ function createMiniBoard(name: string): MiniBoard {
   // The canvas label already says so.
   out.setAttribute('aria-hidden', 'true');
 
+  const away = document.createElement('span');
+  away.className = 'rubble__mini-away';
+  away.textContent = AWAY_TAG;
+  // The canvas label already says so.
+  away.setAttribute('aria-hidden', 'true');
+
   const aim = document.createElement('span');
   aim.className = 'rubble__mini-aim';
   aim.textContent = AIM_TAG;
@@ -116,7 +124,7 @@ function createMiniBoard(name: string): MiniBoard {
   // A span, not a paragraph: a button holds phrasing content only.
   const caption = document.createElement('span');
   caption.className = 'rubble__mini-name';
-  caption.append(name, aim, out);
+  caption.append(name, aim, away, out);
 
   const button = document.createElement('button');
   button.type = 'button';

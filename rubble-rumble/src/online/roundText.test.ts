@@ -61,6 +61,15 @@ describe('aimButtonLabel', () => {
   });
 });
 
+describe('miniBoardLabel', () => {
+  it('says when a board is out or its player is reconnecting', () => {
+    expect(miniBoardLabel('Sam', false)).toBe("Sam's board");
+    expect(miniBoardLabel('Sam', true)).toBe("Sam's board, out");
+    expect(miniBoardLabel('Sam', false, true)).toBe("Sam's board, reconnecting");
+    expect(miniBoardLabel('Sam', true, true)).toBe("Sam's board, out");
+  });
+});
+
 describe('incomingText', () => {
   it('says none, one row or several rows of rubble incoming', () => {
     expect(incomingText(0)).toBe('No rubble incoming');
